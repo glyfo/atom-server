@@ -3,30 +3,32 @@
 # Copyright 2026 GLYFO LABS LLC
 [CmdletBinding()]
 param(
-    [string]$Version = "v0.5.0",
-    [string]$Repository = "https://github.com/glyfo/atom-server/releases/download"
+    [string]$Version = "latest",
+    [string]$Repository = "https://github.com/glyfo/atom-server/releases/download",
+    [switch]$NoStart
 )
 
 $ErrorActionPreference = "Stop"
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+if ($Version -eq "latest") {
+    $Version = (Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/glyfo/atom-server/releases/latest").tag_name
+    if (-not $Version) { throw "Could not find the latest Atom Server release." }
+}
 if (-not $IsWindows -and $env:OS -ne "Windows_NT") {
-    Write-Error "Atom supports Windows. Run this installer in Windows PowerShell or PowerShell on Windows."
-    exit 1
+    throw "Atom supports Windows. Run this installer in Windows PowerShell or PowerShell on Windows."
 }
 if ($PSVersionTable.PSVersion.Major -lt 5) {
-    Write-Error "Atom requires PowerShell 5.1 or later."
-    exit 1
+    throw "Atom requires PowerShell 5.1 or later."
 }
 
 $python = Get-Command python -ErrorAction SilentlyContinue
 if (-not $python) { $python = Get-Command py -ErrorAction SilentlyContinue }
 if (-not $python) {
-    Write-Host "Python 3.10 or later is required. Install it for your user from https://www.python.org/downloads/windows/ and run this command again."
-    exit 1
+    throw "Python 3.10 or later is required. Install it for your user from https://www.python.org/downloads/windows/ and run this command again."
 }
 $versionOutput = if ($python.Name -eq "py") { & py -3 --version 2>&1 } else { & python --version 2>&1 }
 if ($versionOutput -notmatch 'Python 3\.(1[0-9]|[2-9][0-9])') {
-    Write-Error "Atom requires Python 3.10 or later. Found: $versionOutput"
-    exit 1
+    throw "Atom requires Python 3.10 or later. Found: $versionOutput"
 }
 
 $workspace = Join-Path $env:LOCALAPPDATA "Atom"
@@ -310,4 +312,8 @@ if (($env:Path -split ';') -notcontains $workspace) { $env:Path = "$workspace;$e
 
 Remove-Item -Recurse -Force $releaseRoot
 Write-Host "Atom server $($Version -replace '^v', '') is installed."
-Write-Host "Run: atom start"
+if ($NoStart) {
+    Write-Host "Run: atom start"
+} else {
+    & $launcher start
+}
