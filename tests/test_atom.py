@@ -1,4 +1,6 @@
 import base64
+import ctypes
+import hashlib
 import http.client
 import importlib.util
 import io
@@ -8,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
@@ -17,25 +20,28 @@ from unittest.mock import ANY, Mock, patch
 
 import base64
 
-MODULE = Path(__file__).resolve().parents[1] / "atom.py"
-SPEC = importlib.util.spec_from_file_location("atom", MODULE)
-atom = importlib.util.module_from_spec(SPEC)
-assert SPEC.loader is not None
-SPEC.loader.exec_module(atom)
+from tests import _path  # noqa: F401
+from atom_server import config as server_config
+from atom_server import system as server_system
+from atom_server import processes as server_processes
+from atom_server import deployment as server_deployment
+from atom_server import api as server_api
+from atom_server import status as server_status
+from atom_server import cli as server_cli
 
 
 class AtomTestCase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.workspace = Path(self.temp.name)
-        atom.initialize_workspace(self.workspace)
-        config = atom.load_config(self.workspace)
+        server_config.initialize_workspace(self.workspace)
+        config = server_config.load_config(self.workspace)
         config["host"] = "127.0.0.1"
         config["port"] = 0
         config["runtime"]["endpoint"] = "http://127.0.0.1:8080"
-        atom.atomic_write(self.workspace / "atom.json", config)
-        code, _ = atom.create_pairing(self.workspace)
-        self.token, _ = atom.consume_pairing(self.workspace, code, "test-client", "127.0.0.1")
+        server_config.atomic_write(self.workspace / "atom.json", config)
+        code, _ = server_config.create_pairing(self.workspace)
+        self.token, _ = server_config.consume_pairing(self.workspace, code, "test-client", "127.0.0.1")
         self.server = None
         self.thread = None
 
@@ -43,7 +49,7 @@ class AtomTestCase(unittest.TestCase):
         if self.server:
             return
         try:
-            self.server = atom.AtomHTTPServer(("127.0.0.1", 0), self.workspace)
+            self.server = server_api.AtomHTTPServer(("127.0.0.1", 0), self.workspace)
         except PermissionError:
             self.skipTest("The execution sandbox does not allow localhost socket binding")
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -71,22 +77,22 @@ class AtomTestCase(unittest.TestCase):
         return response.status, json.loads(data)
 
     def test_initializes_config_and_credentials_without_overwriting(self):
-        config = atom.load_config(self.workspace)
+        config = server_config.load_config(self.workspace)
         self.assertEqual(config["id"], "atom-01")
-        self.assertEqual(atom.bundled_config()["host"], "0.0.0.0")
-        self.assertEqual(atom.bundled_config()["port"], 9077)
-        self.assertEqual(atom.bundled_config()["default_model"], "lfm3-1.7b")
+        self.assertEqual(server_config.bundled_config()["host"], "0.0.0.0")
+        self.assertEqual(server_config.bundled_config()["port"], 9077)
+        self.assertEqual(server_config.bundled_config()["default_model"], "lfm3-1.7b")
         credentials = self.workspace / "credentials.json"
         before = credentials.read_text()
-        atom.initialize_workspace(self.workspace)
+        server_config.initialize_workspace(self.workspace)
         self.assertEqual(before, credentials.read_text())
 
     def test_server_message_shows_the_ip_requested_by_connect(self):
-        config = atom.load_config(self.workspace)
+        config = server_config.load_config(self.workspace)
         config["host"] = "0.0.0.0"
         config["port"] = 9077
-        with patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
-            message = atom.server_message(config, self.workspace)
+        with patch.object(server_status, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]):
+            message = server_cli.server_message(config, self.workspace)
         self.assertEqual(message, "Windows server IP: 192.168.1.50\nCreate a code: atom pair")
         self.assertIn("Create a code: atom pair", message)
         self.assertNotIn("Authentication:", message)
@@ -95,7 +101,7 @@ class AtomTestCase(unittest.TestCase):
     def test_remote_skill_catalog_reports_server_execution_locations(self):
         self.start_server()
         rendering = {"providers": {"remote.cpu": {"status": "ready"}, "remote.gpu": {"status": "ready"}}}
-        with patch.object(atom, "image_probe", return_value={}), patch.object(self.server, "graphics_status", return_value={"status": "ready", "gpu_accelerated": True}), patch.object(self.server.hyperframes, "status", return_value=rendering):
+        with patch.object(server_system, "image_probe", return_value={}), patch.object(self.server, "graphics_status", return_value={"status": "ready", "gpu_accelerated": True}), patch.object(self.server.hyperframes, "status", return_value=rendering):
             status, body = self.request("GET", "/skills")
         self.assertEqual(status, 200)
         catalog = {item["id"]: item for item in body["skills"]}
@@ -123,7 +129,7 @@ class AtomTestCase(unittest.TestCase):
 
     def test_remote_gpu_image_skill_reports_server_gpu_execution(self):
         image = {"status": "completed", "profile": "z-image-turbo-q4", "data": [{"b64_json": "encoded"}], "gpu_metrics": {"available": True, "samples": 2}, "resource_policy": {"text_runtime_release": {"stopped": True, "elapsed_ms": 50}, "free_memory_before_generation_mb": 3100}}
-        with patch.object(atom.AtomHandler, "_generate_image", return_value=image):
+        with patch.object(server_api.AtomHandler, "_generate_image", return_value=image):
             status, body = self.request("POST", "/skills/run", json.dumps({"skill": "image.generate", "input": {"prompt": "A test image"}}))
         self.assertEqual(status, 200)
         self.assertEqual(body["execution"]["location"], "windows-gpu")
@@ -132,9 +138,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertTrue(body["execution"]["resource_policy"]["text_runtime_release"]["stopped"])
 
     def test_remote_gpu_motion_skill_reports_hardware_backend(self):
-        import server_graphics
+        from atom_server import graphics as server_graphics
         result = {"status": "completed", "artifact": {"name": "frames.zip", "data_b64": "eA=="}, "execution": {"location": "windows-gpu", "backend": "WebGL2/ANGLE-D3D11", "gpu_renderer": "NVIDIA RTX"}, "manifest": {"schema": "atom.graphics-motion/v1"}}
-        with patch.object(server_graphics, "render_image_motion", return_value=result), patch.object(atom, "nvidia_info", return_value={"available": True, "name": "NVIDIA RTX", "memory_total_mb": 8000, "memory_free_mb": 7000, "driver_version": "1", "utilization_gpu_percent": 50, "memory_used_mb": 1000}):
+        with patch.object(server_graphics, "render_image_motion", return_value=result), patch.object(server_system, "nvidia_info", return_value={"available": True, "name": "NVIDIA RTX", "memory_total_mb": 8000, "memory_free_mb": 7000, "driver_version": "1", "utilization_gpu_percent": 50, "memory_used_mb": 1000}):
             status, body = self.request("POST", "/skills/run", json.dumps({"skill": "motion.image", "input": {}}))
         self.assertEqual(status, 200)
         self.assertEqual(body["execution"]["backend"], "WebGL2/ANGLE-D3D11")
@@ -142,7 +148,7 @@ class AtomTestCase(unittest.TestCase):
 
     def test_a_large_response_is_delivered_whole_and_a_logged_line_says_so(self):
         image = {"status": "completed", "profile": "p", "data": [{"b64_json": "A" * (2 * 1024 * 1024)}], "gpu_metrics": {}, "resource_policy": {}}
-        with patch.object(atom.AtomHandler, "_generate_image", return_value=image), patch.object(atom, "log_event") as log:
+        with patch.object(server_api.AtomHandler, "_generate_image", return_value=image), patch.object(server_config, "log_event") as log:
             status, body = self.request("POST", "/skills/run", json.dumps({"skill": "image.generate", "input": {"prompt": "A test image"}}))
         self.assertEqual(200, status)
         self.assertEqual(2 * 1024 * 1024, len(body["data"][0]["b64_json"]))
@@ -151,7 +157,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertGreater(delivered[0].kwargs["bytes"], 2 * 1024 * 1024)
 
     def test_an_answer_that_cannot_be_delivered_is_logged_and_does_not_leave_the_thread_blocked(self):
-        handler = atom.AtomHandler.__new__(atom.AtomHandler)
+        handler = server_api.AtomHandler.__new__(server_api.AtomHandler)
         handler.path, handler.close_connection = "/skills/run", False
         handler.send_response = lambda *args, **kwargs: None
         handler.send_header = lambda *args, **kwargs: None
@@ -165,14 +171,14 @@ class AtomTestCase(unittest.TestCase):
                 pass
 
         handler.wfile = Broken()
-        with patch.object(atom, "log_event") as log:
+        with patch.object(server_config, "log_event") as log:
             handler._json(200, {"a": 1})
         self.assertTrue(handler.close_connection)
         self.assertEqual("response not delivered", log.call_args.args[0])
         self.assertEqual("BrokenPipeError", log.call_args.kwargs["reason"])
 
     def test_a_socket_that_says_nothing_is_dropped_and_not_held_for_ever(self):
-        self.assertEqual(300, atom.AtomHandler.timeout)
+        self.assertEqual(300, server_api.AtomHandler.timeout)
 
     # -- the jobs of the server ----------------------------------------------------------------------------------------------
     def raw(self, method, path, body=None, headers=None):
@@ -209,7 +215,7 @@ class AtomTestCase(unittest.TestCase):
         import hashlib
 
         data = self.png()
-        with patch.object(atom.JobShim, "_generate_image", return_value=self.generated(data)):
+        with patch.object(server_api.JobShim, "_generate_image", return_value=self.generated(data)):
             status, response, body = self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a vine row"}, "idempotency_key": "one"}, {"X-Request-Id": "req-123"})
             self.assertEqual(202, status)
             self.assertEqual("req-123", response.getheader("X-Request-Id"))
@@ -226,7 +232,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(416, self.raw("GET", f"/jobs/{created['id']}/result", headers={"Range": f"bytes={len(data)}-"})[0])
 
     def test_a_retry_with_the_same_key_is_the_same_job(self):
-        with patch.object(atom.JobShim, "_generate_image", return_value=self.generated(self.png())):
+        with patch.object(server_api.JobShim, "_generate_image", return_value=self.generated(self.png())):
             first = json.loads(self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}, "idempotency_key": "same"})[2])
             status, _response, body = self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}, "idempotency_key": "same"})
             second = json.loads(body)
@@ -234,8 +240,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual((200, first["id"], False), (status, second["id"], second["created"]))
 
     def test_a_job_that_fails_says_why_and_has_no_result(self):
-        error = atom.AtomError("GPU memory is busy", 429, "gpu_busy")
-        with patch.object(atom.JobShim, "_generate_image", side_effect=error):
+        error = server_config.AtomError("GPU memory is busy", 429, "gpu_busy")
+        with patch.object(server_api.JobShim, "_generate_image", side_effect=error):
             created = json.loads(self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}})[2])
             done = self.wait_for_job(created["id"])
         self.assertEqual(("failed", "gpu_busy"), (done["state"], done["error"]["code"]))
@@ -252,7 +258,7 @@ class AtomTestCase(unittest.TestCase):
             handler.job.check_cancelled()
             return self.generated(self.png())
 
-        with patch.object(atom.JobShim, "_generate_image", slow):
+        with patch.object(server_api.JobShim, "_generate_image", slow):
             created = json.loads(self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}})[2])
             entered.wait(3)
             status, _response, body = self.raw("DELETE", f"/jobs/{created['id']}")
@@ -271,7 +277,7 @@ class AtomTestCase(unittest.TestCase):
             release.wait(5)
             return self.generated(self.png())
 
-        with patch.object(atom.JobShim, "_generate_image", slow):
+        with patch.object(server_api.JobShim, "_generate_image", slow):
             created = json.loads(self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}})[2])
             entered.wait(3)
             report = json.loads(self.raw("GET", "/status")[2])
@@ -301,15 +307,15 @@ class AtomTestCase(unittest.TestCase):
         self.assertIsInstance(ready["ready"], bool)
 
     def test_a_deployment_job_is_still_read_where_it_was(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["jobs"] = {"deploy-1": {"id": "deploy-1", "status": "completed"}}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
         status, _response, body = self.raw("GET", "/jobs/deploy-1")
         self.assertEqual((200, "completed"), (status, json.loads(body)["status"]))
 
     def test_pairing_issues_one_client_token(self):
-        code, _ = atom.create_pairing(self.workspace)
-        with patch.object(atom, "log_event") as log:
+        code, _ = server_config.create_pairing(self.workspace)
+        with patch.object(server_config, "log_event") as log:
             status, body = self.request("POST", "/pair", json.dumps({"code": code, "name": "alex-mac"}), token=False)
         self.assertEqual(status, 201)
         self.assertGreaterEqual(len(body["token"]), 24)
@@ -347,19 +353,19 @@ class AtomTestCase(unittest.TestCase):
 
 
     def test_revoke_client_invalidates_token(self):
-        code, _ = atom.create_pairing(self.workspace)
-        token, client = atom.consume_pairing(self.workspace, code, "alex-mac", "127.0.0.1")
-        self.assertTrue(atom.token_is_valid(atom.load_credentials(self.workspace), token))
-        revoked = atom.revoke_client(self.workspace, client["id"])
+        code, _ = server_config.create_pairing(self.workspace)
+        token, client = server_config.consume_pairing(self.workspace, code, "alex-mac", "127.0.0.1")
+        self.assertTrue(server_config.token_is_valid(server_config.load_credentials(self.workspace), token))
+        revoked = server_config.revoke_client(self.workspace, client["id"])
         self.assertEqual(revoked["name"], "alex-mac")
-        self.assertFalse(atom.token_is_valid(atom.load_credentials(self.workspace), token))
+        self.assertFalse(server_config.token_is_valid(server_config.load_credentials(self.workspace), token))
 
     def test_migrates_legacy_token_to_hash(self):
         legacy = "legacy-token-value-that-is-long-enough"
-        atom.atomic_write(self.workspace / "credentials.json", {"token": legacy, "created_at": 1})
-        credentials = atom.load_credentials(self.workspace)
+        server_config.atomic_write(self.workspace / "credentials.json", {"token": legacy, "created_at": 1})
+        credentials = server_config.load_credentials(self.workspace)
         self.assertNotIn("token", credentials)
-        self.assertTrue(atom.token_is_valid(credentials, legacy))
+        self.assertTrue(server_config.token_is_valid(credentials, legacy))
 
     def test_health_authentication(self):
         self.assertEqual(self.request("GET", "/health", token=False)[0], 401)
@@ -367,7 +373,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body["status"], "ok")
         self.assertEqual(body["package"], "atom-server")
-        self.assertEqual(body["version"], atom.SERVER_VERSION)
+        self.assertEqual(body["version"], server_config.SERVER_VERSION)
 
     def test_logs_requires_authentication_and_returns_tails(self):
         (self.workspace / "logs" / "bootstrap.log").write_text("\n".join(f"line {number}" for number in range(150)), encoding="utf-8")
@@ -378,7 +384,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(body["logs"]["bootstrap.log"][0], "line 30")
 
     def test_system_and_unknown_endpoint(self):
-        with patch.object(atom, "runtime_connected", return_value=False):
+        with patch.object(server_system, "runtime_connected", return_value=False):
             status, body = self.request("GET", "/system")
         self.assertEqual(status, 200)
         self.assertIn("gpu", body)
@@ -398,7 +404,7 @@ class AtomTestCase(unittest.TestCase):
                 f"Host: 127.0.0.1:{self.server.server_port}\r\n"
                 f"Authorization: Bearer {self.token}\r\n"
                 "Content-Type: application/json\r\n"
-                f"Content-Length: {atom.MAX_BODY + 1}\r\n\r\n"
+                f"Content-Length: {server_config.MAX_BODY + 1}\r\n\r\n"
             )
             connection.sendall(request.encode("ascii"))
             response = http.client.HTTPResponse(connection)
@@ -407,21 +413,21 @@ class AtomTestCase(unittest.TestCase):
             self.assertEqual(json.loads(response.read())["error"]["code"], "request_too_large")
 
     def test_models_uses_mocked_runtime(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["models"] = {"local": {"path": "C:/model.gguf", "managed": True}}
-        atom.save_state(self.workspace, state)
-        with patch.object(atom, "runtime_request", return_value=(200, {"data": [{"id": "external"}]})):
+        server_config.save_state(self.workspace, state)
+        with patch.object(server_system, "runtime_request", return_value=(200, {"data": [{"id": "external"}]})):
             status, body = self.request("GET", "/models")
         self.assertEqual(status, 200)
         self.assertEqual(body["installed"][0]["id"], "local")
         self.assertEqual(body["available"][0]["id"], "external")
 
     def test_run_forwards_prompt_and_translates_response(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["models"]["lfm3-1.7b"] = {"path": "C:/model.gguf", "managed": True}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
         response = {"choices": [{"message": {"content": "Hello from llama"}}], "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}}
-        with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, response)) as request:
+        with patch.object(server_api.AtomHandler, "_load_registered_model"), patch.object(server_system, "runtime_request", return_value=(200, response)) as request:
             status, body = self.request("POST", "/run", b'{"model":"lfm3-1.7b","input":{"prompt":"Hello","max_tokens":12}}')
         self.assertEqual(status, 200)
         self.assertEqual(body["output"]["text"], "Hello from llama")
@@ -432,7 +438,7 @@ class AtomTestCase(unittest.TestCase):
 
     def test_openai_chat_forwards_runtime_token_usage(self):
         response = {"choices": [{"message": {"content": "Hello"}}], "usage": {"prompt_tokens": 7, "completion_tokens": 2, "total_tokens": 9}}
-        with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, response)) as request:
+        with patch.object(server_api.AtomHandler, "_load_registered_model"), patch.object(server_system, "runtime_request", return_value=(200, response)) as request:
             status, body = self.request("POST", "/v1/chat/completions", json.dumps({"model": "lfm3-1.7b", "messages": [{"role": "system", "content": "Answer briefly."}, {"role": "user", "content": "Say hello"}], "max_tokens": 256, "chat_template_kwargs": {"enable_thinking": False}}))
         self.assertEqual(status, 200)
         self.assertEqual(body["usage"]["prompt_tokens"], response["usage"]["prompt_tokens"])
@@ -445,32 +451,32 @@ class AtomTestCase(unittest.TestCase):
 
     def test_decision_and_extraction_forward_runtime_token_usage(self):
         decision_runtime = {"answers": {"refund": {"type": "noul", "noul": 0.8}}, "usage": {"input_tokens": 6, "output_tokens": 0}}
-        with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, decision_runtime)):
+        with patch.object(server_api.AtomHandler, "_load_registered_model"), patch.object(server_system, "runtime_request", return_value=(200, decision_runtime)):
             status, decision = self.request("POST", "/decide", json.dumps({"model": "d1-3b", "state": "Refund the duplicate charge.", "questions": {"refund": {"type": "noul", "instructions": "Is a refund requested?"}}}))
         self.assertEqual(status, 200)
         self.assertEqual(decision["decisions"]["usage"]["input_tokens"], 6)
         self.assertIn("performance", decision["decisions"]["usage"])
 
         extraction_runtime = {"choices": [{"message": {"content": '{"invoice_number":"1042","vendor":"Acme","total":85}'}}], "usage": {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20}}
-        with patch.object(atom.AtomHandler, "_load_registered_model"), patch.object(atom, "runtime_request", return_value=(200, extraction_runtime)):
+        with patch.object(server_api.AtomHandler, "_load_registered_model"), patch.object(server_system, "runtime_request", return_value=(200, extraction_runtime)):
             status, extraction = self.request("POST", "/extract", json.dumps({"document": "Invoice 1042 from Acme, total $85.", "template": {"invoice_number": "string", "vendor": "string", "total": "number"}}))
         self.assertEqual(status, 200)
         self.assertEqual(extraction["usage"]["prompt_tokens"], extraction_runtime["usage"]["prompt_tokens"])
         self.assertIn("performance", extraction["usage"])
 
     def test_run_reports_runtime_failure(self):
-        with patch.object(atom, "runtime_connected", return_value=False):
+        with patch.object(server_system, "runtime_connected", return_value=False):
             status, body = self.request("POST", "/run", b'{"model":"x","input":{"prompt":"Hello"}}')
         self.assertEqual(status, 503)
         self.assertEqual(body["error"]["code"], "runtime_unavailable")
 
     def test_video_request_supplies_a_motion_focused_negative_prompt(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["video_profile"] = {"ready": True, "components": {}}
         state["video_profiles"] = {"wan21-vace-1.3b-q4km": {"ready": True, "components": {}}}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
         generated = {"result": {"b64_json": "encoded-video", "mime_type": "video/webm", "fps": 16, "frame_count": 49}}
-        with patch.object(atom, "image_model_catalog_paths", return_value=set()), patch.object(atom, "video_profile_catalogued", return_value=True), patch.object(atom.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "wan/model.gguf"}), patch.object(atom.AtomHandler, "_native_generation", return_value=generated) as generate:
+        with patch.object(server_system, "image_model_catalog_paths", return_value=set()), patch.object(server_system, "video_profile_catalogued", return_value=True), patch.object(server_api.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "wan/model.gguf"}), patch.object(server_api.AtomHandler, "_native_generation", return_value=generated) as generate:
             status, body = self.request("POST", "/video", json.dumps({"prompt": "A climber crosses a windy ridge.", "width": 768, "height": 432, "video_frames": 49, "fps": 16, "steps": 20}))
         self.assertEqual(status, 200)
         self.assertEqual(body["frame_count"], 49)
@@ -479,12 +485,12 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(payload["width"], 768)
 
     def test_image_conditioned_video_selects_vace_and_reports_its_profile(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["video_profiles"] = {"wan21-vace-1.3b-q4km": {"ready": True, "components": {}}}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
         image = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 8).decode("ascii")
         generated = {"result": {"b64_json": "encoded-video", "mime_type": "video/webm", "fps": 16, "frame_count": 49}}
-        with patch.object(atom, "image_model_catalog_paths", return_value=set()), patch.object(atom, "video_profile_catalogued", return_value=True), patch.object(atom.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "vace/model.gguf"}), patch.object(atom.AtomHandler, "_native_generation", return_value=generated) as generate:
+        with patch.object(server_system, "image_model_catalog_paths", return_value=set()), patch.object(server_system, "video_profile_catalogued", return_value=True), patch.object(server_api.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "vace/model.gguf"}), patch.object(server_api.AtomHandler, "_native_generation", return_value=generated) as generate:
             status, body = self.request("POST", "/video", json.dumps({"prompt": "A mountaineer walks into the wind.", "init_image": image, "width": 768, "height": 432, "video_frames": 49, "fps": 16, "steps": 20}))
         self.assertEqual(status, 200)
         self.assertEqual(body["profile"], "wan21-vace-1.3b-q4km")
@@ -493,75 +499,75 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(payload["init_image"], image)
 
     def test_video_status_separates_text_and_image_conditioned_profiles(self):
-        config = atom.load_config(self.workspace)
+        config = server_config.load_config(self.workspace)
         text_model = self.workspace / "t2v.gguf"
         text_model.write_bytes(b"model")
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["video_profiles"] = {
             "wan21-t2v-1.3b-q4": {"ready": True, "components": {"model": str(text_model)}},
             "wan21-vace-1.3b-q4km": {"ready": True, "components": {"model": str(self.workspace / "missing.gguf")}},
         }
-        atom.save_state(self.workspace, state)
-        with patch.object(atom, "image_probe", return_value={"model_api": True, "models": ["z-image-turbo-q4"]}), patch.object(atom, "image_model_catalog_paths", return_value={"diffusion_models/model.gguf"}), patch.object(atom, "video_profile_catalogued", return_value=True):
+        server_config.save_state(self.workspace, state)
+        with patch.object(server_system, "image_probe", return_value={"model_api": True, "models": ["z-image-turbo-q4"]}), patch.object(server_system, "image_model_catalog_paths", return_value={"diffusion_models/model.gguf"}), patch.object(server_system, "video_profile_catalogued", return_value=True):
             status, body = self.request("GET", "/video/status")
         self.assertEqual(status, 200)
         self.assertEqual(body["tasks"], {"text_to_video": "ready", "image_to_video": "blocked"})
         (self.workspace / "missing.gguf").write_bytes(b"model")
-        with patch.object(atom, "image_probe", return_value={"model_api": True, "models": ["z-image-turbo-q4"]}), patch.object(atom, "image_model_catalog_paths", return_value={"diffusion_models/model.gguf"}), patch.object(atom, "video_profile_catalogued", return_value=True):
+        with patch.object(server_system, "image_probe", return_value={"model_api": True, "models": ["z-image-turbo-q4"]}), patch.object(server_system, "image_model_catalog_paths", return_value={"diffusion_models/model.gguf"}), patch.object(server_system, "video_profile_catalogued", return_value=True):
             _, body = self.request("GET", "/video/status")
         self.assertEqual(body["tasks"]["image_to_video"], "ready")
-        with patch.object(atom, "image_probe", return_value={"model_api": False}):
+        with patch.object(server_system, "image_probe", return_value={"model_api": False}):
             _, body = self.request("GET", "/video/status")
         self.assertEqual(body["tasks"], {"text_to_video": "blocked", "image_to_video": "blocked"})
 
     def test_image_request_forwards_negative_prompt_to_runtime(self):
         image = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 8).decode("ascii")
         generated = {"result": {"images": [{"b64_json": image}]}}
-        with patch.object(atom.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "z-image/model.gguf"}), patch.object(atom.AtomHandler, "_native_generation", return_value=generated) as generate:
+        with patch.object(server_api.AtomHandler, "_profile_model_files", return_value={"diffusion_model": "z-image/model.gguf"}), patch.object(server_api.AtomHandler, "_native_generation", return_value=generated) as generate:
             status, _ = self.request("POST", "/image", json.dumps({"prompt": "A cinematic mountain scene.", "width": 1024, "height": 576, "steps": 12}))
         self.assertEqual(status, 200)
         self.assertIn("text", generate.call_args.args[1]["negative_prompt"])
 
     def test_video_provisioning_refreshes_stable_diffusion_model_catalog(self):
-        with patch.object(atom, "image_request", return_value=(200, {"errors": []})) as request:
-            atom.refresh_image_model_catalog(atom.load_config(self.workspace))
-        request.assert_called_once_with(atom.load_config(self.workspace), "POST", "/sdcpp/v1/models/refresh", {})
+        with patch.object(server_system, "image_request", return_value=(200, {"errors": []})) as request:
+            server_system.refresh_image_model_catalog(server_config.load_config(self.workspace))
+        request.assert_called_once_with(server_config.load_config(self.workspace), "POST", "/sdcpp/v1/models/refresh", {})
 
     def test_video_provisioning_fails_if_catalog_refresh_fails(self):
-        with patch.object(atom, "image_request", return_value=(404, {"error": "not found"})):
-            with self.assertRaisesRegex(atom.AtomError, "could not refresh its model catalog"):
-                atom.refresh_image_model_catalog(atom.load_config(self.workspace))
+        with patch.object(server_system, "image_request", return_value=(404, {"error": "not found"})):
+            with self.assertRaisesRegex(server_config.AtomError, "could not refresh its model catalog"):
+                server_system.refresh_image_model_catalog(server_config.load_config(self.workspace))
 
     def test_video_readiness_requires_every_profile_file_in_runtime_catalog(self):
-        config = atom.load_config(self.workspace)
+        config = server_config.load_config(self.workspace)
         profile = config["video"]["profiles"]["wan21-vace-1.3b-q4km"]
         paths = {definition["destination"].removeprefix("models/") for definition in profile["components"].values()}
-        self.assertTrue(atom.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", paths))
+        self.assertTrue(server_system.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", paths))
         paths.remove(next(iter(paths)))
-        self.assertFalse(atom.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", paths))
-        self.assertFalse(atom.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", None))
+        self.assertFalse(server_system.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", paths))
+        self.assertFalse(server_system.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", None))
 
     def test_deployment_target_validation_and_job_transition(self):
         self.assertEqual(self.request("POST", "/deploy", b'{"type":"model","target":"unknown"}')[0], 400)
-        manager = atom.DeploymentManager(self.workspace, atom.load_config(self.workspace))
-        state = atom.load_state(self.workspace)
+        manager = server_deployment.DeploymentManager(self.workspace, server_config.load_config(self.workspace))
+        state = server_config.load_state(self.workspace)
         state["jobs"]["deploy-test"] = {"id": "deploy-test", "status": "pending"}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
         manager._update("deploy-test", status="running")
-        self.assertEqual(atom.load_state(self.workspace)["jobs"]["deploy-test"]["status"], "running")
+        self.assertEqual(server_config.load_state(self.workspace)["jobs"]["deploy-test"]["status"], "running")
         manager._update("deploy-test", status="completed")
-        self.assertEqual(atom.load_state(self.workspace)["jobs"]["deploy-test"]["status"], "completed")
+        self.assertEqual(server_config.load_state(self.workspace)["jobs"]["deploy-test"]["status"], "completed")
 
     def test_checksum_and_unsafe_archive(self):
         file_path = self.workspace / "file"
         file_path.write_bytes(b"atom")
-        good = atom.hashlib.sha256(b"atom").hexdigest()
-        self.assertTrue(atom.verify_checksum(file_path, good))
-        self.assertFalse(atom.verify_checksum(file_path, "0" * 64))
+        good = hashlib.sha256(b"atom").hexdigest()
+        self.assertTrue(server_system.verify_checksum(file_path, good))
+        self.assertFalse(server_system.verify_checksum(file_path, "0" * 64))
         archive = self.workspace / "unsafe.zip"
         with zipfile.ZipFile(archive, "w") as bundle:
             bundle.writestr("../outside.txt", "bad")
-        self.assertFalse(atom.safe_extract_zip(archive, self.workspace / "out"))
+        self.assertFalse(server_system.safe_extract_zip(archive, self.workspace / "out"))
 
     def test_image_runtime_installs_cuda_companion_dlls(self):
         runtime_dir = self.workspace / "runtimes" / "sd-test"
@@ -571,7 +577,7 @@ class AtomTestCase(unittest.TestCase):
             "version": "sd-test",
             "companions": [{"destination": "runtimes/cudart.zip", "required_files": ["cublas64_12.dll", "cublasLt64_12.dll", "cudart64_12.dll"]}],
         }
-        manager = atom.DeploymentManager(self.workspace, atom.load_config(self.workspace))
+        manager = server_deployment.DeploymentManager(self.workspace, server_config.load_config(self.workspace))
 
         def download(companion, destination):
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -588,7 +594,7 @@ class AtomTestCase(unittest.TestCase):
             self.assertTrue((runtime_dir / name).is_file())
 
     def test_existing_llama_runtime_installs_missing_cuda_companion_dlls(self):
-        config = atom.load_config(self.workspace)
+        config = server_config.load_config(self.workspace)
         runtime_dir = self.workspace / "runtimes" / config["deployments"]["runtimes"]["llama.cpp"]["version"]
         runtime_dir.mkdir(parents=True)
         executable = runtime_dir / "llama-server.exe"
@@ -596,7 +602,7 @@ class AtomTestCase(unittest.TestCase):
         definition = config["deployments"]["runtimes"]["llama.cpp"]
         definition["companions"][0]["size"] = 0
         definition["companions"][0]["expanded_size"] = 0
-        manager = atom.DeploymentManager(self.workspace, atom.load_config(self.workspace))
+        manager = server_deployment.DeploymentManager(self.workspace, server_config.load_config(self.workspace))
 
         def download(companion, destination):
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -611,14 +617,14 @@ class AtomTestCase(unittest.TestCase):
         self.assertTrue(all((runtime_dir / name).is_file() for name in definition["companions"][0]["required_files"]))
 
     def test_cuda_runtime_pin_does_not_reuse_legacy_llama_directory(self):
-        config = atom.load_config(self.workspace)
+        config = server_config.load_config(self.workspace)
         legacy = self.workspace / "runtimes" / "b12835" / "llama-server.exe"
         pinned = self.workspace / "runtimes" / config["deployments"]["runtimes"]["llama.cpp"]["version"] / "llama-server.exe"
         legacy.parent.mkdir(parents=True)
         pinned.parent.mkdir(parents=True)
         legacy.write_bytes(b"legacy")
         pinned.write_bytes(b"cuda")
-        self.assertEqual(atom.find_llama_server(config, self.workspace), str(pinned))
+        self.assertEqual(server_system.find_llama_server(config, self.workspace), str(pinned))
 
     def test_text_acceleration_requires_current_cuda_layer_offload_evidence(self):
         log_path = self.workspace / "logs" / "llama-server.log"
@@ -626,29 +632,29 @@ class AtomTestCase(unittest.TestCase):
         offset = log_path.stat().st_size
         with log_path.open("ab") as log:
             log.write(b"ggml_cuda_init: found 1 CUDA devices\n  Device 0: NVIDIA GeForce RTX 5060 Laptop GPU, compute capability 12.0\noffloaded 33/33 layers to GPU\n")
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["runtime_process"] = {"pid": 12, "model": "lfm3-1.7b", "log_offset": offset}
-        atom.save_state(self.workspace, state)
-        result = atom.llama_acceleration_status(atom.load_config(self.workspace), self.workspace)
+        server_config.save_state(self.workspace, state)
+        result = server_system.llama_acceleration_status(server_config.load_config(self.workspace), self.workspace)
         self.assertEqual(result["status"], "gpu")
         self.assertEqual(result["offloaded_layers"], "33/33")
 
     def test_text_acceleration_does_not_trust_old_gpu_log_entries(self):
         log_path = self.workspace / "logs" / "llama-server.log"
         log_path.write_text("ggml_cuda_init: found 1 CUDA devices\noffloaded 33/33 layers to GPU\n", encoding="utf-8")
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["runtime_process"] = {"pid": 12, "model": "lfm3-1.7b", "log_offset": log_path.stat().st_size}
-        atom.save_state(self.workspace, state)
-        with patch.object(atom, "nvidia_info", return_value={"available": True, "name": "NVIDIA GeForce RTX 5060 Laptop GPU"}):
-            result = atom.llama_acceleration_status(atom.load_config(self.workspace), self.workspace)
+        server_config.save_state(self.workspace, state)
+        with patch.object(server_system, "nvidia_info", return_value={"available": True, "name": "NVIDIA GeForce RTX 5060 Laptop GPU"}):
+            result = server_system.llama_acceleration_status(server_config.load_config(self.workspace), self.workspace)
         self.assertEqual(result["status"], "unknown")
 
     def test_process_ownership_requires_matching_command(self):
         record = {"pid": 77, "marker": "atom.py serve"}
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value="python atom.py serve"):
-            self.assertTrue(atom.is_owned_process(record, 77))
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value="unrelated.exe"):
-            self.assertFalse(atom.is_owned_process(record, 77))
+        with patch.object(server_processes, "pid_alive", return_value=True), patch.object(server_processes, "command_line", return_value="python atom.py serve"):
+            self.assertTrue(server_processes.is_owned_process(record, 77))
+        with patch.object(server_processes, "pid_alive", return_value=True), patch.object(server_processes, "command_line", return_value="unrelated.exe"):
+            self.assertFalse(server_processes.is_owned_process(record, 77))
 
     def test_windows_pid_check_distinguishes_exited_and_live_handles(self):
         class ApiFunction:
@@ -663,14 +669,14 @@ class AtomTestCase(unittest.TestCase):
                 self.WaitForSingleObject = ApiFunction(wait_result)
                 self.CloseHandle = ApiFunction(True)
 
-        self.assertFalse(atom._windows_pid_alive(77, Kernel32(0), lambda: 0))
-        self.assertTrue(atom._windows_pid_alive(77, Kernel32(258), lambda: 0))
+        self.assertFalse(server_processes._windows_pid_alive(77, Kernel32(0), lambda: 0))
+        self.assertTrue(server_processes._windows_pid_alive(77, Kernel32(258), lambda: 0))
 
         class MissingKernel32:
             OpenProcess = ApiFunction(0)
 
-        self.assertFalse(atom._windows_pid_alive(77, MissingKernel32(), lambda: 87))
-        self.assertTrue(atom._windows_pid_alive(77, MissingKernel32(), lambda: 5))
+        self.assertFalse(server_processes._windows_pid_alive(77, MissingKernel32(), lambda: 87))
+        self.assertTrue(server_processes._windows_pid_alive(77, MissingKernel32(), lambda: 5))
 
     def test_windows_force_stop_rechecks_marker_while_handle_is_open(self):
         class ApiFunction:
@@ -689,74 +695,74 @@ class AtomTestCase(unittest.TestCase):
                 self.CloseHandle = ApiFunction(True)
 
         kernel = Kernel32()
-        with patch.object(atom.ctypes, "WinDLL", return_value=kernel, create=True), patch.object(atom, "command_line", return_value="node.exe -- atom-hyperframes-owned"):
-            self.assertEqual(atom._windows_terminate_pid(77, "atom-hyperframes-owned"), (True, None))
+        with patch.object(ctypes, "WinDLL", return_value=kernel, create=True), patch.object(server_processes, "command_line", return_value="node.exe -- atom-hyperframes-owned"):
+            self.assertEqual(server_processes._windows_terminate_pid(77, "atom-hyperframes-owned"), (True, None))
         self.assertEqual(kernel.TerminateProcess.calls, 1)
 
         kernel = Kernel32()
-        with patch.object(atom.ctypes, "WinDLL", return_value=kernel, create=True), patch.object(atom, "command_line", return_value="node.exe -- unrelated-script"):
-            stopped, error = atom._windows_terminate_pid(77, "atom-hyperframes-owned")
+        with patch.object(ctypes, "WinDLL", return_value=kernel, create=True), patch.object(server_processes, "command_line", return_value="node.exe -- unrelated-script"):
+            stopped, error = server_processes._windows_terminate_pid(77, "atom-hyperframes-owned")
         self.assertFalse(stopped)
         self.assertIn("marker could not be verified", error)
         self.assertEqual(kernel.TerminateProcess.calls, 0)
 
     def test_process_ownership_uses_executable_identity(self):
         record = {"pid": 77, "marker": "llama-server.exe", "executable": r"C:\\Atom\\llama-server.exe"}
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value=None), patch.object(atom, "process_executable", return_value=r"C:\\Atom\\llama-server.exe"):
-            self.assertTrue(atom.is_owned_process(record, 77))
+        with patch.object(server_processes, "pid_alive", return_value=True), patch.object(server_processes, "command_line", return_value=None), patch.object(server_processes, "process_executable", return_value=r"C:\\Atom\\llama-server.exe"):
+            self.assertTrue(server_processes.is_owned_process(record, 77))
 
     def test_process_marker_mismatch_rejects_same_executable(self):
         record = {"pid": 77, "marker": "atom-hyperframes-expected", "executable": r"C:\\Atom\\node.exe"}
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value='"C:\\Atom\\node.exe" other-script.mjs'), patch.object(atom, "process_executable", return_value=r"C:\\Atom\\node.exe"):
-            self.assertFalse(atom.is_owned_process(record, 77))
+        with patch.object(server_processes, "pid_alive", return_value=True), patch.object(server_processes, "command_line", return_value='"C:\\Atom\\node.exe" other-script.mjs'), patch.object(server_processes, "process_executable", return_value=r"C:\\Atom\\node.exe"):
+            self.assertFalse(server_processes.is_owned_process(record, 77))
 
     def test_process_ownership_uses_registered_runtime_for_legacy_record(self):
         record = {"pid": 77, "marker": "llama-server.exe"}
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "command_line", return_value=None), patch.object(atom, "process_executable", return_value=r"C:\\Atom\\llama-server.exe"):
-            self.assertTrue(atom.is_owned_process(record, 77, r"C:\\Atom\\llama-server.exe"))
+        with patch.object(server_processes, "pid_alive", return_value=True), patch.object(server_processes, "command_line", return_value=None), patch.object(server_processes, "process_executable", return_value=r"C:\\Atom\\llama-server.exe"):
+            self.assertTrue(server_processes.is_owned_process(record, 77, r"C:\\Atom\\llama-server.exe"))
 
     def test_runtime_start_keeps_readiness_error_when_cleanup_fails(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["models"]["lfm3-1.7b"] = {"path": str(self.workspace / "model.gguf"), "managed": True}
         (self.workspace / "model.gguf").write_bytes(b"model")
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
 
         class Process:
             pid = 77
             def poll(self): return None
 
         unavailable = {"endpoint": "127.0.0.1:8080", "port_open": False, "health": False, "models": False, "model_ids": [], "error": "connection refused"}
-        with patch.object(atom, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(atom, "runtime_help_text", return_value="--fit --fit-target --ctx-size --parallel --flash-attn --cache-type-k --cache-type-v -lv"), patch.object(atom, "nvidia_info", return_value={"available": False}), patch.object(atom.subprocess, "Popen", return_value=Process()), patch.object(atom, "runtime_probe", return_value=unavailable), patch.object(atom.time, "monotonic", side_effect=[0, 0, 91]), patch.object(atom, "stop_managed_runtime", side_effect=atom.AtomError("Cannot verify runtime process ownership")):
-            with self.assertRaisesRegex(atom.AtomError, "did not become ready"):
-                atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
+        with patch.object(server_system, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(server_system, "runtime_help_text", return_value="--fit --fit-target --ctx-size --parallel --flash-attn --cache-type-k --cache-type-v -lv"), patch.object(server_system, "nvidia_info", return_value={"available": False}), patch.object(subprocess, "Popen", return_value=Process()), patch.object(server_system, "runtime_probe", return_value=unavailable), patch.object(time, "monotonic", side_effect=[0, 0, 91]), patch.object(server_deployment, "stop_managed_runtime", side_effect=server_config.AtomError("Cannot verify runtime process ownership")):
+            with self.assertRaisesRegex(server_config.AtomError, "did not become ready"):
+                server_deployment.start_managed_runtime(self.workspace, server_config.load_config(self.workspace), "lfm3-1.7b")
 
     def test_runtime_start_reuses_healthy_runtime_for_same_model(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["runtime_process"] = {"pid": 77, "marker": "llama-server.exe", "model": "lfm3-1.7b"}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
         probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom.subprocess, "Popen") as popen:
-            runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
+        with patch.object(server_processes, "pid_alive", return_value=True), patch.object(server_system, "runtime_probe", return_value=probe), patch.object(subprocess, "Popen") as popen:
+            runtime = server_deployment.start_managed_runtime(self.workspace, server_config.load_config(self.workspace), "lfm3-1.7b")
         self.assertEqual(runtime["pid"], 77)
         popen.assert_not_called()
 
     def test_runtime_reuses_healthy_endpoint_before_process_ownership(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["runtime_process"] = {"pid": 77, "marker": "llama-server.exe", "model": "lfm3-1.7b"}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
         probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "stop_managed_runtime") as stop:
-            runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
+        with patch.object(server_processes, "pid_alive", return_value=True), patch.object(server_system, "runtime_probe", return_value=probe), patch.object(server_deployment, "stop_managed_runtime") as stop:
+            runtime = server_deployment.start_managed_runtime(self.workspace, server_config.load_config(self.workspace), "lfm3-1.7b")
         self.assertTrue(runtime["reused"])
         stop.assert_not_called()
 
     def test_runtime_start_restarts_unhealthy_managed_runtime_for_same_model(self):
         model = self.workspace / "model.gguf"
         model.write_bytes(b"model")
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["models"]["lfm3-1.7b"] = {"path": str(model), "managed": True}
         state["runtime_process"] = {"pid": 77, "marker": "llama-server.exe", "model": "lfm3-1.7b"}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
 
         class Process:
             pid = 78
@@ -764,8 +770,8 @@ class AtomTestCase(unittest.TestCase):
 
         unavailable = {"endpoint": "127.0.0.1:8080", "port_open": False, "health": False, "models": False, "model_ids": [], "error": "connection refused"}
         ready = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
-        with patch.object(atom, "pid_alive", return_value=True), patch.object(atom, "runtime_probe", side_effect=[unavailable, ready]), patch.object(atom, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(atom, "runtime_help_text", return_value="--fit --fit-target --ctx-size --parallel --flash-attn --cache-type-k --cache-type-v -lv"), patch.object(atom, "stop_managed_runtime") as stop, patch.object(atom, "nvidia_info", return_value={"available": False}), patch.object(atom.subprocess, "Popen", return_value=Process()) as popen:
-            runtime = atom.start_managed_runtime(self.workspace, atom.load_config(self.workspace), "lfm3-1.7b")
+        with patch.object(server_processes, "pid_alive", return_value=True), patch.object(server_system, "runtime_probe", side_effect=[unavailable, ready]), patch.object(server_system, "find_llama_server", return_value=r"C:\\Atom\\llama-server.exe"), patch.object(server_system, "runtime_help_text", return_value="--fit --fit-target --ctx-size --parallel --flash-attn --cache-type-k --cache-type-v -lv"), patch.object(server_deployment, "stop_managed_runtime") as stop, patch.object(server_system, "nvidia_info", return_value={"available": False}), patch.object(subprocess, "Popen", return_value=Process()) as popen:
+            runtime = server_deployment.start_managed_runtime(self.workspace, server_config.load_config(self.workspace), "lfm3-1.7b")
         stop.assert_not_called()
         popen.assert_called_once()
         self.assertEqual(runtime["pid"], 78)
@@ -773,62 +779,62 @@ class AtomTestCase(unittest.TestCase):
     def test_status_reports_a_concise_capability_summary(self):
         probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
         image = {"port_open": True, "model_api": True, "models": True}
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["video_profile"] = {"ready": True, "components": {}}
         state["video_profiles"] = {"wan21-vace-1.3b-q4km": {"ready": True, "components": {}}}
         state["bootstrap"] = {"status": "ready"}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
         output = io.StringIO()
-        with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=probe), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "image_model_catalog_paths", return_value={"diffusion_models/model.gguf"}), patch.object(atom, "video_profile_catalogued", return_value=True), patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
-            self.assertEqual(atom.cli_status(self.workspace), 0)
+        with patch.object(server_status, "server_running", return_value=True), patch.object(server_system, "runtime_probe", return_value=probe), patch.object(server_system, "image_probe", return_value=image), patch.object(server_system, "image_model_catalog_paths", return_value={"diffusion_models/model.gguf"}), patch.object(server_system, "video_profile_catalogued", return_value=True), patch.object(server_status, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
+            self.assertEqual(server_cli.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status["server"], {"status": "running", "version": atom.SERVER_VERSION, "address": "http://192.168.1.50:9077"})
+        self.assertEqual(status["server"], {"status": "running", "version": server_config.SERVER_VERSION, "address": "http://192.168.1.50:9077"})
         self.assertEqual(status["capabilities"], {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready", "text_to_video": "ready", "image_to_video": "ready"})
         self.assertEqual(status["inference"]["text_acceleration"]["status"], "unknown")
 
     def test_status_blocks_capabilities_after_bootstrap_failure(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["bootstrap"] = {"status": "failed", "detail": "Managed llama-server did not become ready", "log": "logs/bootstrap.log"}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
         stopped = {"port_open": False, "health": False, "models": False, "model_ids": [], "error": "connection refused"}
         image = {"port_open": False, "model_api": False, "models": False}
         output = io.StringIO()
-        with patch.object(atom, "server_running", return_value=True), patch.object(atom, "runtime_probe", return_value=stopped), patch.object(atom, "image_probe", return_value=image), patch.object(atom, "mac_connection_urls", return_value=[]), redirect_stdout(output):
-            self.assertEqual(atom.cli_status(self.workspace), 0)
+        with patch.object(server_status, "server_running", return_value=True), patch.object(server_system, "runtime_probe", return_value=stopped), patch.object(server_system, "image_probe", return_value=image), patch.object(server_status, "mac_connection_urls", return_value=[]), redirect_stdout(output):
+            self.assertEqual(server_cli.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
-        self.assertEqual(status["server"], {"status": "running", "version": atom.SERVER_VERSION, "address": None})
+        self.assertEqual(status["server"], {"status": "running", "version": server_config.SERVER_VERSION, "address": None})
         self.assertEqual(status["capabilities"], {"text": "blocked", "code": "blocked", "decision": "blocked", "extraction": "blocked", "image": "blocked", "video": "blocked", "text_to_video": "blocked", "image_to_video": "blocked"})
         self.assertEqual(status["inference"]["text_acceleration"]["status"], "unknown")
 
     def test_load_config_falls_back_when_a_saved_profile_is_not_registered(self):
-        config = atom.load_config(self.workspace)
+        config = server_config.load_config(self.workspace)
         config["image"] = {"default_profile": "removed-profile", "endpoint": "http://127.0.0.1:7861", "profiles": {}}
-        atom.atomic_write(self.workspace / "atom.json", config)
-        loaded = atom.load_config(self.workspace)
+        server_config.atomic_write(self.workspace / "atom.json", config)
+        loaded = server_config.load_config(self.workspace)
         self.assertEqual(loaded["image"]["default_profile"], "z-image-turbo-q4")
         self.assertIn("z-image-turbo-q4", loaded["image"]["profiles"])
 
     def test_version_reports_the_node_version(self):
         output = io.StringIO()
         with redirect_stdout(output):
-            self.assertEqual(atom.main(["--workspace", str(self.workspace), "version"]), 0)
-        self.assertEqual(output.getvalue().strip(), f"atom-server {atom.SERVER_VERSION}")
+            self.assertEqual(server_cli.main(["--workspace", str(self.workspace), "version"]), 0)
+        self.assertEqual(output.getvalue().strip(), f"atom-server {server_config.SERVER_VERSION}")
 
     def test_version_flag_reports_the_node_version(self):
         output = io.StringIO()
         with redirect_stdout(output), self.assertRaises(SystemExit) as result:
-            atom.main(["--version"])
+            server_cli.main(["--version"])
         self.assertEqual(result.exception.code, 0)
-        self.assertEqual(output.getvalue().strip(), f"atom-server {atom.SERVER_VERSION}")
+        self.assertEqual(output.getvalue().strip(), f"atom-server {server_config.SERVER_VERSION}")
 
     def test_stop_removes_a_stale_server_record(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["server"] = {"pid": 999, "marker": "atom-server-stale"}
-        atom.save_state(self.workspace, state)
+        server_config.save_state(self.workspace, state)
         output = io.StringIO()
-        with patch.object(atom, "pid_alive", return_value=False), redirect_stdout(output):
-            self.assertEqual(atom.cli_stop(self.workspace), 0)
-        self.assertIsNone(atom.load_state(self.workspace)["server"])
+        with patch.object(server_processes, "pid_alive", return_value=False), redirect_stdout(output):
+            self.assertEqual(server_cli.cli_stop(self.workspace), 0)
+        self.assertIsNone(server_config.load_state(self.workspace)["server"])
         self.assertEqual(output.getvalue().strip(), "Atom was not running. Removed stale state.")
 
     def test_start_launches_background_preparation_when_model_is_installed(self):
@@ -837,13 +843,13 @@ class AtomTestCase(unittest.TestCase):
             def poll(self): return None
 
         output = io.StringIO()
-        with patch.object(atom, "server_running", side_effect=[False, True, True]), patch.object(atom.subprocess, "Popen", return_value=Process()) as popen, patch.object(atom, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
-            self.assertEqual(atom.cli_start(self.workspace), 0)
+        with patch.object(server_status, "server_running", side_effect=[False, True, True]), patch.object(subprocess, "Popen", return_value=Process()) as popen, patch.object(server_status, "mac_connection_urls", return_value=["http://192.168.1.50:9077"]), redirect_stdout(output):
+            self.assertEqual(server_cli.cli_start(self.workspace), 0)
         self.assertEqual(popen.call_count, 2)
         lines = output.getvalue().splitlines()
         self.assertEqual(lines[0], "Windows server IP: 192.168.1.50")
         self.assertRegex(lines[1], r"^Pairing code: [A-Z0-9-]+ \(expires in 10 minutes\)$")
-        bootstrap = atom.load_state(self.workspace)["bootstrap"]
+        bootstrap = server_config.load_state(self.workspace)["bootstrap"]
         self.assertEqual(bootstrap["status"], "starting")
         self.assertEqual(bootstrap["pid"], 77)
 
@@ -863,22 +869,24 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("function Stop-AtomServices", installer)
         self.assertIn("if (-not (Test-Path $config))", installer)
         self.assertIn("$registryValue.port = 9077", installer)
-        for name in ("atom.py", "media_motion.py", "server_graphics.py", "server_hyperframes.py", "server_gpu.py", "server_jobs.py"):
-            self.assertIn(f'"{name}"', installer)
-            self.assertTrue((root / name).is_file(), name)
+        self.assertIn('Join-Path $releaseRoot "atom_server"', installer)
+        self.assertIn("-m atom_server", installer)
+        self.assertIn("PYTHONPATH=$workspace;", installer)
+        for name in ("__init__.py", "__main__.py", "atom.json"):
+            self.assertTrue((root / "src" / "atom_server" / name).is_file(), name)
         for name in ("package.json", "package-lock.json", "server.mjs"):
             self.assertTrue((root / "hyperframes" / name).is_file(), name)
 
     def test_llama_tuning_only_uses_flags_supported_by_pinned_help(self):
         profile = {"context_size": 8192, "parallel": 1, "flash_attention": "on", "cache_type_k": "q8_0", "cache_type_v": "q8_0", "mmproj_offload": False}
         help_text = "--ctx-size --parallel --flash-attn --cache-type-k --cache-type-v --fit --fit-target --no-mmproj-offload -lv"
-        args, evidence = atom.llama_tuning_args(profile, help_text, True, 2304)
+        args, evidence = server_system.llama_tuning_args(profile, help_text, True, 2304)
         self.assertEqual(args, ["--ctx-size", "8192", "--parallel", "1", "--flash-attn", "on", "--cache-type-k", "q8_0", "--cache-type-v", "q8_0", "--no-mmproj-offload", "--fit", "on", "--fit-target", "2304", "-lv", "4"])
         self.assertEqual(evidence["applied"]["fit_target_mb"], 2304)
         self.assertEqual(evidence["unsupported"], [])
 
     def test_llama_uses_cpu_fallback_when_fit_target_is_not_supported(self):
-        args, evidence = atom.llama_tuning_args({}, "--fit --n-gpu-layers", True, 2304)
+        args, evidence = server_system.llama_tuning_args({}, "--fit --n-gpu-layers", True, 2304)
         self.assertEqual(args, ["--n-gpu-layers", "0"])
         self.assertIn("fit_target_mb", evidence["unsupported"])
 
@@ -889,8 +897,8 @@ class AtomTestCase(unittest.TestCase):
         handler._profile_model_files.return_value = {"diffusion_model": "model.gguf"}
         encoded = "iVBORw0KGgo="
         handler._native_generation.return_value = {"result": {"images": [{"b64_json": encoded, "source": {"seed": 431}}]}, "_atom_gpu_metrics": {"samples": 3}}
-        with patch.object(atom, "release_managed_text_runtime_for_image", return_value={"stopped": True, "elapsed_ms": 80, "gpu_free_memory_mb": 4000}) as release, patch.object(atom, "nvidia_info", return_value={"available": True, "memory_free_mb": 1400}):
-            response = atom.AtomHandler._generate_image(handler, {"prompt": "Vineyard at sunrise", "width": 512, "height": 512, "steps": 8, "seed": 431})
+        with patch.object(server_deployment, "release_managed_text_runtime_for_image", return_value={"stopped": True, "elapsed_ms": 80, "gpu_free_memory_mb": 4000}) as release, patch.object(server_system, "nvidia_info", return_value={"available": True, "memory_free_mb": 1400}):
+            response = server_api.AtomHandler._generate_image(handler, {"prompt": "Vineyard at sunrise", "width": 512, "height": 512, "steps": 8, "seed": 431})
         release.assert_called_once_with(self.workspace)
         self.assertEqual(response["resolved_seed"], 431)
         self.assertEqual(response["resource_policy"]["minimum_free_memory_mb"], 1280)
@@ -900,35 +908,35 @@ class AtomTestCase(unittest.TestCase):
         handler = Mock()
         handler.server.workspace = self.workspace
         handler.server.config = {"gpu": {"minimum_free_memory_mb": 1280}, "image": {"default_profile": "z-image-turbo-q4"}}
-        with self.assertRaises(atom.AtomError):
-            atom.AtomHandler._generate_image(handler, {"prompt": "test", "seed": 4294967296})
+        with self.assertRaises(server_config.AtomError):
+            server_api.AtomHandler._generate_image(handler, {"prompt": "test", "seed": 4294967296})
 
     def test_image_runtime_release_stops_only_atom_managed_llama(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["runtime_process"] = {"pid": 77, "managed": True, "model": "lfm3-1.7b"}
-        atom.save_state(self.workspace, state)
-        with patch.object(atom, "pid_alive", side_effect=[True, False, False]), patch.object(atom, "stop_managed_runtime") as stop, patch.object(atom, "nvidia_info", return_value={"memory_free_mb": 4000}):
-            result = atom.release_managed_text_runtime_for_image(self.workspace)
+        server_config.save_state(self.workspace, state)
+        with patch.object(server_processes, "pid_alive", side_effect=[True, False, False]), patch.object(server_deployment, "stop_managed_runtime") as stop, patch.object(server_system, "nvidia_info", return_value={"memory_free_mb": 4000}):
+            result = server_deployment.release_managed_text_runtime_for_image(self.workspace)
         stop.assert_called_once_with(self.workspace)
         self.assertTrue(result["stopped"])
         self.assertEqual(result["gpu_free_memory_mb"], 4000)
 
     def test_image_runtime_release_leaves_unmanaged_process_alone(self):
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["runtime_process"] = {"pid": 77, "managed": False, "model": "external"}
-        atom.save_state(self.workspace, state)
-        with patch.object(atom, "stop_managed_runtime") as stop:
-            result = atom.release_managed_text_runtime_for_image(self.workspace)
+        server_config.save_state(self.workspace, state)
+        with patch.object(server_deployment, "stop_managed_runtime") as stop:
+            result = server_deployment.release_managed_text_runtime_for_image(self.workspace)
         stop.assert_not_called()
         self.assertEqual(result["reason"], "runtime_not_managed")
 
     def test_image_runtime_enables_only_memory_flags_reported_by_pinned_help(self):
         executable = self.workspace / "sd-server.exe"
         executable.write_bytes(b"runtime")
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["image_runtime"] = {"executable": str(executable)}
-        atom.save_state(self.workspace, state)
-        config = atom.load_config(self.workspace)
+        server_config.save_state(self.workspace, state)
+        config = server_config.load_config(self.workspace)
         config["gpu"]["enabled"] = True
         unavailable = {"endpoint": "127.0.0.1:7861", "port_open": False, "model_api": False, "models": [], "error": "connection refused"}
         ready = {"endpoint": "127.0.0.1:7861", "port_open": True, "model_api": True, "models": ["z-image-turbo-q4"], "error": None}
@@ -938,8 +946,8 @@ class AtomTestCase(unittest.TestCase):
             def poll(self): return None
 
         components = {"diffusion_model": self.workspace / "diffusion.gguf", "vae": self.workspace / "vae.safetensors", "llm": self.workspace / "encoder.gguf"}
-        with patch.object(atom, "runtime_help_text", return_value="--max-vram --vae-tiling"), patch.object(atom, "image_probe", side_effect=[unavailable, ready]), patch.object(atom.subprocess, "Popen", return_value=Process()) as popen:
-            result = atom.start_image_runtime(self.workspace, config, components)
+        with patch.object(server_system, "runtime_help_text", return_value="--max-vram --vae-tiling"), patch.object(server_system, "image_probe", side_effect=[unavailable, ready]), patch.object(subprocess, "Popen", return_value=Process()) as popen:
+            result = server_system.start_image_runtime(self.workspace, config, components)
         command = popen.call_args.args[0]
         self.assertIn("--max-vram", command)
         self.assertIn("0", command)
@@ -950,10 +958,10 @@ class AtomTestCase(unittest.TestCase):
     def test_image_runtime_skips_unavailable_optional_memory_flags(self):
         executable = self.workspace / "sd-server.exe"
         executable.write_bytes(b"runtime")
-        state = atom.load_state(self.workspace)
+        state = server_config.load_state(self.workspace)
         state["image_runtime"] = {"executable": str(executable)}
-        atom.save_state(self.workspace, state)
-        config = atom.load_config(self.workspace)
+        server_config.save_state(self.workspace, state)
+        config = server_config.load_config(self.workspace)
         unavailable = {"endpoint": "127.0.0.1:7861", "port_open": False, "model_api": False, "models": [], "error": "connection refused"}
         ready = {"endpoint": "127.0.0.1:7861", "port_open": True, "model_api": True, "models": ["z-image-turbo-q4"], "error": None}
 
@@ -961,8 +969,8 @@ class AtomTestCase(unittest.TestCase):
             pid = 89
             def poll(self): return None
 
-        with patch.object(atom, "runtime_help_text", return_value="--offload-to-cpu"), patch.object(atom, "image_probe", side_effect=[unavailable, ready]), patch.object(atom.subprocess, "Popen", return_value=Process()) as popen:
-            result = atom.start_image_runtime(self.workspace, config, {"diffusion_model": self.workspace / "diffusion.gguf", "vae": self.workspace / "vae.safetensors", "llm": self.workspace / "encoder.gguf"})
+        with patch.object(server_system, "runtime_help_text", return_value="--offload-to-cpu"), patch.object(server_system, "image_probe", side_effect=[unavailable, ready]), patch.object(subprocess, "Popen", return_value=Process()) as popen:
+            result = server_system.start_image_runtime(self.workspace, config, {"diffusion_model": self.workspace / "diffusion.gguf", "vae": self.workspace / "vae.safetensors", "llm": self.workspace / "encoder.gguf"})
         command = popen.call_args.args[0]
         self.assertNotIn("--max-vram", command)
         self.assertNotIn("--vae-tiling", command)
@@ -973,7 +981,7 @@ class AtomTestCase(unittest.TestCase):
             {"name": "RTX", "memory_used_mb": 3000, "memory_free_mb": 5000, "utilization_gpu_percent": 20, "process_attribution": "pid_match", "processes": [{"pid": 4, "name": "llama", "memory_used_mb": 1200, "atom": {"atom_service": "llama-server"}}]},
             {"name": "RTX", "memory_used_mb": 5000, "memory_free_mb": 3000, "utilization_gpu_percent": 90, "process_attribution": "pid_match", "processes": [{"pid": 4, "name": "llama", "memory_used_mb": 2100, "atom": {"atom_service": "llama-server"}}]},
         ]
-        summary = atom.summarize_gpu_samples(samples)
+        summary = server_system.summarize_gpu_samples(samples)
         self.assertEqual(summary["peak_memory_used_mb"], 5000)
         self.assertEqual(summary["min_memory_free_mb"], 3000)
         self.assertEqual(summary["peak_utilization_gpu_percent"], 90)
@@ -981,7 +989,7 @@ class AtomTestCase(unittest.TestCase):
 
     def test_gpu_admission_gives_queued_image_priority(self):
         import time
-        gate = atom.GpuAdmissionGate()
+        gate = server_api.GpuAdmissionGate()
         first_background_entered = threading.Event()
         release_first_background = threading.Event()
         image_entered = threading.Event()

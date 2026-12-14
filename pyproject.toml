@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "atom-server"
+dynamic = ["version"]
+description = "Atom Server: the Windows GPU node of Atom (jobs API, leases, HyperFrames render)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+dependencies = []
+
+[project.scripts]
+atom-server = "atom_server.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "atom_server.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+atom_server = ["atom.json"]

@@ -13,4 +13,4 @@ jobs:
         with:
           python-version: "3.10"
       - name: Run the suite (no GPU)
-        run: python -m unittest tests.test_atom tests.test_server_jobs tests.test_server_hyperframes tests.test_contract
+        run: python -m unittest discover -s tests -t . -p "test_*.py"

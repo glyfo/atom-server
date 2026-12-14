@@ -34,7 +34,7 @@ class ServerContract(unittest.TestCase):
         for name in ("health", "ready", "status"):
             status, _, body = self.raw("GET", ENDPOINTS[name]["path"])
             self.expect(name, status, body)
-        with patch.object(base.atom.JobShim, "_generate_image", return_value=self.generated(self.png())):
+        with patch.object(base.server_api.JobShim, "_generate_image", return_value=self.generated(self.png())):
             status, _, body = self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "p"}, "idempotency_key": "contract"})
             job = self.expect("job-submit", status, body)
             self.wait_for_job(job["id"])
@@ -49,10 +49,10 @@ class ServerContract(unittest.TestCase):
         self.assertIn(status, ENDPOINTS["job-cancel"]["status"])
 
     def test_the_api_version_is_the_one_of_the_contract(self) -> None:
-        self.assertEqual(CONTRACT["api_version"], base.atom.API_VERSION)
+        self.assertEqual(CONTRACT["api_version"], base.server_config.API_VERSION)
 
     def test_the_final_states_of_a_job_are_in_the_contract(self) -> None:
-        from server_jobs import FINAL_STATES
+        from atom_server.jobs import FINAL_STATES
         self.assertLessEqual(set(FINAL_STATES) | {"queued", "running"}, set(CONTRACT["job_states"]))
         self.assertLessEqual(set(FINAL_STATES), set(CONTRACT["job_states"]))
 

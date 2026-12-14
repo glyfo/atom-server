@@ -271,15 +271,17 @@ try {
 }
 Set-AtomHighPerformanceGpuPreference -BrowserRoots @($graphicsBrowsers)
 
-foreach ($file in @("atom.py", "media_motion.py", "server_graphics.py", "server_hyperframes.py", "server_gpu.py", "server_jobs.py")) {
-    $destination = Join-Path $workspace $file
-    $temporary = "$destination.download"
-    Copy-Item -Force (Join-Path $releaseRoot $file) $temporary
-    Move-Item -Force $temporary $destination
+# The server is one Python package. Replace the whole folder, so that no file of an older version stays, and remove the loose files that
+# versions before 0.6 installed.
+$packageTarget = Join-Path $workspace "atom_server"
+if (Test-Path $packageTarget) { Remove-Item -Recurse -Force $packageTarget }
+Copy-Item -Recurse -Force (Join-Path $releaseRoot "atom_server") $packageTarget
+foreach ($legacy in @("atom.py", "media_motion.py", "server_graphics.py", "server_hyperframes.py", "server_gpu.py", "server_jobs.py")) {
+    Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $workspace $legacy)
 }
 $config = Join-Path $workspace "atom.json"
 $registryConfig = "$config.download"
-Copy-Item -Force (Join-Path $releaseRoot "atom.json") $registryConfig
+Copy-Item -Force (Join-Path $packageTarget "atom.json") $registryConfig
 if (-not (Test-Path $config)) {
     Move-Item -Force $registryConfig $config
 } else {
@@ -299,7 +301,7 @@ if (-not (Test-Path $config)) {
 # Keep node identity and network settings. Atom refreshes its managed model registry.
 $launcher = Join-Path $workspace "atom.cmd"
 $pythonCommand = if ($python.Name -eq "py") { "py -3" } else { '"' + $python.Source + '"' }
-$launcherContent = "@echo off`r`nset `"PLAYWRIGHT_BROWSERS_PATH=$graphicsBrowsers`"`r`nset `"HYPERFRAMES_CACHE_DIR=$hyperframesCache`"`r`nset `"PYTHONPATH=$graphicsRuntime\Lib\site-packages;%PYTHONPATH%`"`r`nset `"PATH=$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);%PATH%`"`r`nset `"ATOM_HYPERFRAMES_NODE=$nodeExe`"`r`n$pythonCommand `"$workspace\atom.py`" %*`r`n"
+$launcherContent = "@echo off`r`nset `"PLAYWRIGHT_BROWSERS_PATH=$graphicsBrowsers`"`r`nset `"HYPERFRAMES_CACHE_DIR=$hyperframesCache`"`r`nset `"PYTHONPATH=$workspace;$graphicsRuntime\Lib\site-packages;%PYTHONPATH%`"`r`nset `"PATH=$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);%PATH%`"`r`nset `"ATOM_HYPERFRAMES_NODE=$nodeExe`"`r`n$pythonCommand -m atom_server %*`r`n"
 Set-Content -Path $launcher -Value $launcherContent -Encoding Ascii
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")

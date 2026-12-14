@@ -20,27 +20,39 @@ The installer downloads one release asset, `atom-server-<version>.zip`, and refu
 
 | Atom Server | `api_version` | Atom client |
 | --- | --- | --- |
-| 0.5.x | 1 | the version of `atom` that lists `api_version: 1` as its minimum; a client falls back to the old synchronous endpoints on a server that has no jobs API (0.4.x) |
+| 0.5.x and 0.6.x | 1 | the version of `atom` that lists `api_version: 1` as its minimum; a client falls back to the old synchronous endpoints on a server that has no jobs API (0.4.x) |
 
 ## Develop
 
 ```bash
-python -m unittest tests.test_atom tests.test_server_jobs tests.test_server_hyperframes tests.test_contract
+python -m unittest discover -s tests -t . -p "test_*.py"     # no GPU needed: the tests use fake runtimes
+python -m atom_server --workspace /tmp/atom version          # run from a checkout with PYTHONPATH=src
+pip install -e .                                             # optional: the `atom-server` command
 ```
 
-No GPU is needed: the tests use fake runtimes. A release is a tag `v<SERVER_VERSION>`; the workflow runs the suite, builds the zip and its checksum, and publishes both.
+A release is a tag `v<version>`, and the version has one source, `src/atom_server/__init__.py`. The workflow checks that the tag is that version, runs the suite, builds `atom-server-<tag>.zip` (the package, the HyperFrames runtime files and the contract) and its `.sha256`, and publishes both.
 
-## Files
+## Layout
 
-| File | What it is |
-| --- | --- |
-| `atom.py` | The HTTP server, pairing, configuration, runtimes, jobs endpoints |
-| `server_jobs.py` | The job table: idempotency, progress, cancel, sweep, ranged results |
-| `server_gpu.py` | GPU admission with leases, and GPU sampling |
-| `server_hyperframes.py` | The HyperFrames render service manager (log lines carry a timestamp) |
-| `server_graphics.py` | Chromium/WebGL graphics capability |
-| `media_motion.py` | The motion timeline Skills that the server still serves |
-| `hyperframes/` | The pinned Node runtime of the render service |
+```
+src/atom_server/
+  config.py       constants, configuration, credentials, pairing, state, logging
+  processes.py    process identity: is this PID the process that Atom started
+  jobs.py         the job table: idempotency, progress, cancel, sweep, ranged results
+  gpu.py          GPU admission with leases, and GPU sampling
+  graphics.py     Chromium/WebGL graphics capability
+  motion.py       the motion timeline Skills that the server still serves
+  system.py       hardware, the llama.cpp and image runtimes, their probes
+  hyperframes.py  the HyperFrames render service manager
+  deployment.py   download, verify and start the models and runtimes
+  status.py       what the node is: capabilities, readiness, connection addresses
+  api.py          the HTTP server, the handler and the job runners
+  cli.py          start, stop, pair, revoke, status, version
+  atom.json       the registry of models and runtimes (package data)
+tests/  contract/  docs/  hyperframes/  install.ps1  pyproject.toml
+```
+
+A module imports only the ones above it in this list order (`tests/test_package.py` enforces it), and calls across modules are written `_module.function`, so a test patches the function where it is defined.
 
 ## License
 

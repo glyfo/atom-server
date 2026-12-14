@@ -9,8 +9,9 @@ import threading
 import time
 import unittest
 
-from server_gpu import GpuAdmissionGate
-from server_jobs import Job, JobCancelled, JobError, JobResult, JobTable, parse_range
+from tests import _path  # noqa: F401
+from atom_server.gpu import GpuAdmissionGate
+from atom_server.jobs import Job, JobCancelled, JobError, JobResult, JobTable, parse_range
 
 
 def writes(data: bytes, media_type: str = "image/png"):  # type: ignore[no-untyped-def]
@@ -221,7 +222,7 @@ class LogPumpTests(unittest.TestCase):
         import tempfile
         from pathlib import Path
 
-        from server_hyperframes import pump_log
+        from atom_server.hyperframes import pump_log
 
         path = Path(tempfile.mkdtemp()) / "service.log"
         pump_log(io.BytesIO(b"first\r\nsecond\n"), path)

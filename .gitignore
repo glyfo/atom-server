@@ -14,3 +14,6 @@ atom-output/
 hyperframes/.atom-renders/
 hyperframes/renders/
 hyperframes/public/assets/
+build/
+*.egg-info/
+dist/

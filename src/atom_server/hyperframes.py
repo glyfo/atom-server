@@ -275,7 +275,7 @@ def stop_hyperframes_processes(workspace: Path) -> tuple[bool, str | None]:
         return True, None
     if not isinstance(records, dict):
         return True, None
-    from atom import is_owned_process, pid_alive
+    from .processes import pid_alive
     for provider, record in list(records.items()):
         if not isinstance(record, dict) or not isinstance(record.get("pid"), int):
             records.pop(provider, None)
@@ -306,7 +306,7 @@ def stop_hyperframes_processes(workspace: Path) -> tuple[bool, str | None]:
 
 def _stop_owned_hyperframes_process(pid: int, record: dict[str, Any], executable: str | None, *, windows: bool | None = None) -> tuple[bool, str | None]:
     """Stop a recorded Producer, escalating on Windows only while ownership holds."""
-    from atom import _windows_terminate_pid, is_owned_process, pid_alive
+    from .processes import _windows_terminate_pid, is_owned_process, pid_alive
     windows = os.name == "nt" if windows is None else windows
     if not pid_alive(pid):
         return True, None
@@ -390,7 +390,7 @@ class HyperFramesServiceManager:
         os.replace(temporary, path)
 
     def _stop_orphan(self, provider: str) -> None:
-        from atom import pid_alive, process_executable
+        from .processes import pid_alive, process_executable
         record = self._saved_processes().get(provider)
         if not isinstance(record, dict) or not isinstance(record.get("pid"), int):
             return
