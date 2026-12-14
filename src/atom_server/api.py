@@ -442,11 +442,12 @@ class AtomHandler(BaseHTTPRequestHandler):
         bootstrap = _config.load_state(self.server.workspace).get("bootstrap", {"status": "not_started"})
         capabilities = _status.node_status(self.server.workspace, self.server.config).get("capabilities", {})
         usable = sorted(name for name, state in capabilities.items() if state == "ready")
-        ready = bootstrap.get("status") in ("ready", "complete", "completed") and bool(usable)
+        idle = sorted(name for name, state in capabilities.items() if state == "idle")
+        ready = bootstrap.get("status") in ("ready", "complete", "completed") and bool(usable or idle)
         if standard:
             self._json(200 if ready else 503, {"ready": ready})
             return
-        self._json(200, {"ready": ready, "bootstrap": bootstrap, "capabilities_ready": usable})
+        self._json(200, {"ready": ready, "bootstrap": bootstrap, "capabilities_ready": usable, "capabilities_idle": idle})
 
     def _activity(self) -> dict:
         """What the server is doing now and who waits, which a client reads to say why it waits."""

@@ -45,10 +45,16 @@ def mac_connection_urls(config: dict) -> list[str]:
     return [f"http://{address}:{port}" for address in sorted(addresses)]
 
 
-def status_entry(ready: bool, bootstrap: dict, detail: str) -> dict[str, str]:
+SETUP_DONE = ("ready", "complete", "completed")
+
+
+def status_entry(ready: bool, bootstrap: dict, detail: str, on_demand: bool = False) -> dict[str, str]:
+    """`on_demand` is for a service that the server starts by itself when a request needs it (the text runtime, which an image releases to free GPU memory): once the setup is done, a stopped one is `idle`, not broken."""
     if ready:
         return {"status": "ready"}
     state = str(bootstrap.get("status", "not_started"))
+    if state in SETUP_DONE and on_demand:
+        return {"status": "idle", "detail": "Not running: the first request starts it."}
     if state in ("starting", "running"):
         return {"status": "preparing", "detail": "Atom is preparing this service."}
     if state == "failed":
@@ -59,6 +65,8 @@ def status_entry(ready: bool, bootstrap: dict, detail: str) -> dict[str, str]:
 def capability_status(service: dict[str, str], name: str) -> dict[str, str]:
     if service["status"] == "ready":
         return {"status": "ready"}
+    if service["status"] == "idle":
+        return {"status": "idle", "detail": service["detail"]}
     if service["status"] == "preparing":
         return {"status": "preparing", "detail": "Atom is preparing the required service."}
     return {"status": "blocked", "detail": service.get("detail", f"The {name} service is not ready.")}
@@ -82,7 +90,7 @@ def node_status(workspace: Path, config: dict) -> dict[str, Any]:
     state = _config.load_state(workspace)
     bootstrap = state.get("bootstrap") if isinstance(state.get("bootstrap"), dict) else {"status": "not_started"}
     probe = _system.runtime_probe(config)
-    text = status_entry(bool(probe["port_open"] and probe["health"] and probe["models"]), bootstrap, "Text generation is not running.")
+    text = status_entry(bool(probe["port_open"] and probe["health"] and probe["models"]), bootstrap, "Text generation is not running.", on_demand=True)
     image_probe_result = _system.image_probe(config)
     image = status_entry(bool(image_probe_result["model_api"] and image_probe_result["models"]), bootstrap, "Image generation is not running.")
     video_config = config.get("video", {})

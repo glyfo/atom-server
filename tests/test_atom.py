@@ -327,7 +327,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual((200, "ok", "1"), (status, json.loads(body)["status"], json.loads(body)["api_version"]))
         self.assertGreaterEqual(len(response.getheader("X-Request-Id")), 8)
         ready = json.loads(self.raw("GET", "/ready")[2])
-        self.assertEqual({"ready", "bootstrap", "capabilities_ready"}, set(ready))
+        self.assertEqual({"ready", "bootstrap", "capabilities_ready", "capabilities_idle"}, set(ready))
         self.assertIsInstance(ready["ready"], bool)
 
     def test_a_deployment_job_is_still_read_where_it_was(self):
@@ -814,6 +814,33 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(status["server"], {"status": "running", "version": server_config.SERVER_VERSION, "address": "http://192.168.1.50:9077"})
         self.assertEqual(status["capabilities"], {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready", "text_to_video": "ready", "image_to_video": "ready"})
         self.assertEqual(status["inference"]["text_acceleration"]["status"], "unknown")
+
+    def test_a_text_runtime_that_an_image_released_is_idle_and_not_blocked(self):
+        stopped = {"endpoint": "127.0.0.1:8080", "port_open": False, "health": False, "models": False, "model_ids": [], "error": "connection refused"}
+        image = {"port_open": True, "model_api": True, "models": True}
+        state = server_config.load_state(self.workspace)
+        state["bootstrap"] = {"status": "ready"}
+        server_config.save_state(self.workspace, state)
+        with patch.object(server_system, "runtime_probe", return_value=stopped), patch.object(server_system, "image_probe", return_value=image), patch.object(server_system, "image_model_catalog_paths", return_value=set()), patch.object(server_status, "server_running", return_value=True):
+            report = server_status.node_status(self.workspace, server_config.load_config(self.workspace))
+        capabilities = report["capabilities"]
+        for name in ("text", "code", "decision", "extraction"):
+            self.assertEqual("idle", capabilities[name], name)
+        self.assertEqual("ready", capabilities["image"])
+        # a setup that is not done, or that failed, is still blocked
+        for bootstrap, expected in (({"status": "not_started"}, "stopped"), ({"status": "failed", "detail": "x"}, "failed")):
+            self.assertEqual(expected, server_status.status_entry(False, bootstrap, "d", on_demand=True)["status"])
+
+    def test_ready_counts_an_idle_capability_and_lists_it(self):
+        state = server_config.load_state(self.workspace)
+        state["bootstrap"] = {"status": "ready"}
+        server_config.save_state(self.workspace, state)
+        report = {"capabilities": {"text": "idle", "image": "ready", "video": "blocked"}}
+        with patch.object(server_status, "node_status", return_value=report):
+            status, _response, body = self.raw("GET", "/ready")
+        answer = json.loads(body)
+        self.assertEqual((200, True), (status, answer["ready"]))
+        self.assertEqual((["image"], ["text"]), (answer["capabilities_ready"], answer["capabilities_idle"]))
 
     def test_status_blocks_capabilities_after_bootstrap_failure(self):
         state = server_config.load_state(self.workspace)
