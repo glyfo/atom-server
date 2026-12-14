@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "@hyperframes/producer": "0.10.15",
-    "gsap": "3.15.0",
+    "gsap": "3.15.1",
     "hyperframes": "0.10.15",
     "three": "0.184.0"
   },
