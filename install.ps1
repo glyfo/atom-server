@@ -1,0 +1,313 @@
+# Atom installer. Runs in the current user's profile without elevation.
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 GLYFO LABS LLC
+[CmdletBinding()]
+param(
+    [string]$Version = "v0.5.0",
+    [string]$Repository = "https://github.com/glyfo/atom-server/releases/download"
+)
+
+$ErrorActionPreference = "Stop"
+if (-not $IsWindows -and $env:OS -ne "Windows_NT") {
+    Write-Error "Atom supports Windows. Run this installer in Windows PowerShell or PowerShell on Windows."
+    exit 1
+}
+if ($PSVersionTable.PSVersion.Major -lt 5) {
+    Write-Error "Atom requires PowerShell 5.1 or later."
+    exit 1
+}
+
+$python = Get-Command python -ErrorAction SilentlyContinue
+if (-not $python) { $python = Get-Command py -ErrorAction SilentlyContinue }
+if (-not $python) {
+    Write-Host "Python 3.10 or later is required. Install it for your user from https://www.python.org/downloads/windows/ and run this command again."
+    exit 1
+}
+$versionOutput = if ($python.Name -eq "py") { & py -3 --version 2>&1 } else { & python --version 2>&1 }
+if ($versionOutput -notmatch 'Python 3\.(1[0-9]|[2-9][0-9])') {
+    Write-Error "Atom requires Python 3.10 or later. Found: $versionOutput"
+    exit 1
+}
+
+$workspace = Join-Path $env:LOCALAPPDATA "Atom"
+$legacyWorkspace = Join-Path $env:LOCALAPPDATA "GlyfoLabs\Atom"
+
+function Clear-StaleAtomServerRecord {
+    param([string]$TargetWorkspace)
+
+    $statePath = Join-Path $TargetWorkspace "state.json"
+    $hyperframesPath = Join-Path $TargetWorkspace "hyperframes-processes.json"
+    $staleState = $false
+    $liveServer = $false
+    $state = $null
+    try {
+        if (Test-Path $statePath) {
+            $state = Get-Content -Raw -Path $statePath | ConvertFrom-Json
+            if ($state.server) {
+                $processId = 0
+                if (-not [int]::TryParse([string]$state.server.pid, [ref]$processId) -or $processId -le 0) { return $false }
+                $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+                $identity = if ($process) { Get-CimInstance Win32_Process -Filter "ProcessId = $processId" -ErrorAction SilentlyContinue } else { $null }
+                $marker = [string]$state.server.marker
+                if (-not $process -or ($marker -and $identity.CommandLine -and $identity.CommandLine.IndexOf($marker, [StringComparison]::OrdinalIgnoreCase) -lt 0)) {
+                    $state.server = $null
+                    $staleState = $true
+                } else {
+                    $liveServer = $true
+                }
+            }
+        }
+    } catch {
+        return $false
+    }
+
+    $processRecords = $null
+    $staleProcesses = $false
+    if (Test-Path $hyperframesPath) {
+        try {
+            $processRecords = Get-Content -Raw -Path $hyperframesPath | ConvertFrom-Json
+            foreach ($provider in @($processRecords.PSObject.Properties.Name)) {
+                $record = $processRecords.$provider
+                $processId = 0
+                if (-not [int]::TryParse([string]$record.pid, [ref]$processId) -or $processId -le 0) { return $false }
+                $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+                $identity = if ($process) { Get-CimInstance Win32_Process -Filter "ProcessId = $processId" -ErrorAction SilentlyContinue } else { $null }
+                $marker = [string]$record.marker
+                if (-not $process -or ($marker -and $identity.CommandLine -and $identity.CommandLine.IndexOf($marker, [StringComparison]::OrdinalIgnoreCase) -lt 0)) {
+                    $processRecords.PSObject.Properties.Remove($provider)
+                    $staleProcesses = $true
+                }
+            }
+        } catch {
+            return $false
+        }
+    }
+
+    if ($staleState) {
+        $stateTemp = "$statePath.tmp"
+        $json = $state | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($stateTemp, $json, [System.Text.UTF8Encoding]::new($false))
+        Move-Item -Path $stateTemp -Destination $statePath -Force
+    }
+    if ($staleProcesses) {
+        $recordsTemp = "$hyperframesPath.tmp"
+        $json = $processRecords | ConvertTo-Json -Depth 10
+        [IO.File]::WriteAllText($recordsTemp, $json, [System.Text.UTF8Encoding]::new($false))
+        Move-Item -Path $recordsTemp -Destination $hyperframesPath -Force
+    }
+
+    # Retry the old stop command after clearing only records proven stale.
+    # A live server with no stale records still needs manual intervention.
+    return (-not $liveServer) -or $staleState -or $staleProcesses
+}
+
+function Stop-AtomServices {
+    param([string]$Launcher, [string]$TargetWorkspace)
+
+    $null = & $Launcher stop 2>&1
+    if ($LASTEXITCODE -eq 0) { return $true }
+
+    # Older Atom versions can mistake stale Windows PIDs for live processes.
+    # Clear only records confirmed dead or associated with a different command line.
+    if (-not (Clear-StaleAtomServerRecord $TargetWorkspace)) { return $false }
+    $null = & $Launcher stop 2>&1
+    return $LASTEXITCODE -eq 0
+}
+
+if (-not (Test-Path $workspace) -and (Test-Path $legacyWorkspace)) {
+    $legacyLauncher = Join-Path $legacyWorkspace "atom.cmd"
+    if (Test-Path $legacyLauncher) {
+        if (-not (Stop-AtomServices $legacyLauncher $legacyWorkspace)) {
+            Write-Error "Atom could not safely stop its legacy services. No files were moved. Run atom stop, then run the installer again."
+            exit 1
+        }
+    }
+    Move-Item -Path $legacyWorkspace -Destination $workspace
+}
+New-Item -ItemType Directory -Force -Path $workspace, (Join-Path $workspace "runtimes"), (Join-Path $workspace "models"), (Join-Path $workspace "logs") | Out-Null
+$existingLauncher = Join-Path $workspace "atom.cmd"
+if (Test-Path $existingLauncher) {
+    if (-not (Stop-AtomServices $existingLauncher $workspace)) {
+        Write-Error "Atom could not safely stop its existing services. No files were updated. Run atom stop, then run the installer again."
+        exit 1
+    }
+}
+$drive = Get-PSDrive -Name ([IO.Path]::GetPathRoot($workspace).TrimEnd(':','\'))
+if ($drive.Free -lt 2GB) {
+    Write-Warning "Less than 2 GB is free on the Atom drive. The management API can run, but the registered model cannot be deployed until you free storage."
+}
+
+# Install the server-owned WebGL motion runtime in an isolated, pinned Python environment.
+# Chromium uses ANGLE/D3D11 at render time; Atom reports a GPU skill ready only when it
+# identifies a hardware renderer rather than SwiftShader/software rendering.
+$graphicsVersion = "1.56.0"
+$graphicsRuntime = Join-Path $workspace "runtimes\graphics-playwright-$graphicsVersion"
+$graphicsPython = Join-Path $graphicsRuntime "Scripts\python.exe"
+$graphicsBrowsers = Join-Path $workspace "browsers"
+if (-not (Test-Path $graphicsPython)) {
+    $stagingRuntime = Join-Path $workspace "runtimes\graphics-playwright-$graphicsVersion.installing"
+    if (Test-Path $stagingRuntime) { Remove-Item -Recurse -Force $stagingRuntime }
+    if ($python.Name -eq "py") { & py -3 -m venv $stagingRuntime } else { & $python.Source -m venv $stagingRuntime }
+    if ($LASTEXITCODE -ne 0) { throw "Could not create the isolated Atom graphics runtime." }
+    $stagingPython = Join-Path $stagingRuntime "Scripts\python.exe"
+    & $stagingPython -m pip install --disable-pip-version-check "playwright==$graphicsVersion"
+    if ($LASTEXITCODE -ne 0) { Remove-Item -Recurse -Force $stagingRuntime -ErrorAction SilentlyContinue; throw "Could not install Playwright for the Atom GPU graphics runtime." }
+    Move-Item -Path $stagingRuntime -Destination $graphicsRuntime
+}
+
+# Install the pinned HyperFrames Producer runtime and LGPL FFmpeg build in Atom's workspace.
+$nodeVersion = "22.20.0"
+$nodeRoot = Join-Path $workspace "runtimes\node-v$nodeVersion-win-x64"
+$nodeExe = Join-Path $nodeRoot "node-v$nodeVersion-win-x64\node.exe"
+$nodeZip = Join-Path $workspace "runtimes\node-v$nodeVersion-win-x64.zip"
+if (-not (Test-Path $nodeExe)) {
+    Invoke-WebRequest -UseBasicParsing -Uri "https://nodejs.org/dist/v$nodeVersion/node-v$nodeVersion-win-x64.zip" -OutFile $nodeZip
+    $nodeHash = (Get-FileHash -Algorithm SHA256 $nodeZip).Hash.ToLowerInvariant()
+    if ($nodeHash -ne "bb819d6eb8f5bfda294bbc83a7e4ec6539da67c4233d54b0d655b9248b15e29d") { Remove-Item -Force $nodeZip; throw "Node.js archive checksum did not match." }
+    Expand-Archive -Path $nodeZip -DestinationPath $nodeRoot -Force
+    Remove-Item -Force $nodeZip
+}
+
+$ffmpegRoot = Join-Path $workspace "runtimes\ffmpeg-N-129501-g48f73e9288-lgpl"
+$ffmpegExe = Join-Path $ffmpegRoot "ffmpeg-N-129501-g48f73e9288-win64-lgpl\bin\ffmpeg.exe"
+$ffmpegZip = Join-Path $workspace "runtimes\ffmpeg-N-129501-g48f73e9288-win64-lgpl.zip"
+if (-not (Test-Path $ffmpegExe)) {
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-04-12-45/ffmpeg-N-129501-g48f73e9288-win64-lgpl.zip" -OutFile $ffmpegZip
+    $ffmpegHash = (Get-FileHash -Algorithm SHA256 $ffmpegZip).Hash.ToLowerInvariant()
+    if ($ffmpegHash -ne "a59dd11b60053023885abc1523c70e720d846f3431a5bd101ae31c2d47bc96c8") { Remove-Item -Force $ffmpegZip; throw "FFmpeg archive checksum did not match." }
+    Expand-Archive -Path $ffmpegZip -DestinationPath $ffmpegRoot -Force
+    Remove-Item -Force $ffmpegZip
+}
+
+$hyperframesRoot = Join-Path $workspace "hyperframes"
+$hyperframesCache = Join-Path $env:USERPROFILE ".cache\hyperframes"
+$env:HYPERFRAMES_CACHE_DIR = $hyperframesCache
+New-Item -ItemType Directory -Force -Path $hyperframesRoot | Out-Null
+# One release asset holds every file of the server. It is checked against the SHA-256 that the release publishes.
+$releaseZip = Join-Path $env:TEMP "atom-server-$Version.zip"
+$releaseRoot = Join-Path $env:TEMP "atom-server-$Version"
+Invoke-WebRequest -UseBasicParsing -Uri "$Repository/$Version/atom-server-$Version.zip" -OutFile $releaseZip
+$releaseSums = (Invoke-WebRequest -UseBasicParsing -Uri "$Repository/$Version/atom-server-$Version.zip.sha256").Content
+$expectedHash = ([string]$releaseSums).Trim().Split()[0].ToLowerInvariant()
+$actualHash = (Get-FileHash -Algorithm SHA256 $releaseZip).Hash.ToLowerInvariant()
+if ($actualHash -ne $expectedHash) { Remove-Item -Force $releaseZip; throw "The Atom Server release does not match its SHA-256." }
+if (Test-Path $releaseRoot) { Remove-Item -Recurse -Force $releaseRoot }
+Expand-Archive -Path $releaseZip -DestinationPath $releaseRoot -Force
+Remove-Item -Force $releaseZip
+foreach ($file in @("package.json", "package-lock.json", "server.mjs")) {
+    $destination = Join-Path $hyperframesRoot $file
+    $temporary = "$destination.download"
+    Copy-Item -Force (Join-Path $releaseRoot "hyperframes\$file") $temporary
+    Move-Item -Force $temporary $destination
+}
+$env:PATH = "$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);$env:PATH"
+$npmLog = Join-Path $workspace "logs\hyperframes-install.log"
+$installedLock = Join-Path $hyperframesRoot ".atom-installed-lock.sha256"
+$desiredLockHash = (Get-FileHash -Algorithm SHA256 (Join-Path $hyperframesRoot "package-lock.json")).Hash.ToLowerInvariant()
+$producerModule = Join-Path $hyperframesRoot "node_modules\@hyperframes\producer\package.json"
+$installedLockHash = if (Test-Path $installedLock) { (Get-Content -Raw $installedLock).Trim() } else { "" }
+if (-not (Test-Path $producerModule) -or $installedLockHash -ne $desiredLockHash) {
+    & (Join-Path (Split-Path $nodeExe) "npm.cmd") ci --prefix $hyperframesRoot --no-audit --no-fund *> $npmLog
+    if ($LASTEXITCODE -ne 0) { throw "HyperFrames dependencies failed to install. See logs/hyperframes-install.log." }
+    Set-Content -Path $installedLock -Value $desiredLockHash -Encoding Ascii
+}
+
+# HyperFrames 0.10.15 requests ANGLE/D3D11 on Windows but does not expose a
+# configuration hook for selecting the high-performance adapter. Add Chromium's
+# supported Windows switch to its pinned GPU argument list. Fail closed if the
+# pinned upstream implementation changes, so the installer cannot silently claim
+# RTX selection without applying it.
+$hyperframesBrowserManager = Join-Path $hyperframesRoot "node_modules\@hyperframes\engine\dist\services\browserManager.js"
+if (-not (Test-Path $hyperframesBrowserManager)) { throw "The pinned HyperFrames browser manager was not found." }
+$browserManagerSource = [IO.File]::ReadAllText($hyperframesBrowserManager)
+$defaultWindowsGpuArgs = 'return ["--use-gl=angle", "--use-angle=d3d11", "--enable-gpu-rasterization"];'
+$highPerformanceWindowsGpuArgs = 'return ["--use-gl=angle", "--use-angle=d3d11", "--force_high_performance_gpu", "--enable-gpu-rasterization"];'
+if ($browserManagerSource.Contains($defaultWindowsGpuArgs)) {
+    $browserManagerSource = $browserManagerSource.Replace($defaultWindowsGpuArgs, $highPerformanceWindowsGpuArgs)
+    [IO.File]::WriteAllText($hyperframesBrowserManager, $browserManagerSource, [Text.UTF8Encoding]::new($false))
+} elseif (-not $browserManagerSource.Contains($highPerformanceWindowsGpuArgs)) {
+    throw "HyperFrames browser GPU arguments changed; refusing to start without the high-performance GPU selector."
+}
+& (Join-Path (Split-Path $nodeExe) "npx.cmd") --prefix $hyperframesRoot --no-install hyperframes browser ensure *> $npmLog
+if ($LASTEXITCODE -ne 0) { throw "HyperFrames Chromium setup failed. See logs/hyperframes-install.log." }
+
+# Ask Windows to route both Atom-managed Chromium installations to its high-performance
+# adapter (the RTX on hybrid-GPU systems). GPU selection is per executable, so configure
+# HyperFrames and Playwright browsers separately. Chromium still reports the actual GPU
+# it uses; atom status remains the source of truth after restarting the server.
+function Set-AtomHighPerformanceGpuPreference {
+    param([string[]]$BrowserRoots)
+
+    $preferenceKey = "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences"
+    New-Item -Path $preferenceKey -Force | Out-Null
+    $browserNames = @("chrome-headless-shell.exe", "headless_shell.exe", "chrome.exe")
+    $configured = 0
+    foreach ($root in $BrowserRoots) {
+        if (-not (Test-Path $root)) { continue }
+        $executables = Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue |
+            Where-Object { $browserNames -contains $_.Name }
+        foreach ($executable in $executables) {
+            New-ItemProperty -Path $preferenceKey -Name $executable.FullName -Value "GpuPreference=2;" -PropertyType String -Force | Out-Null
+            $configured++
+        }
+    }
+    if ($configured -eq 0) { throw "Could not find Atom-managed Chromium executables to configure for the high-performance GPU." }
+}
+
+Set-AtomHighPerformanceGpuPreference -BrowserRoots @($hyperframesCache)
+
+# Also repairs a partial install where the isolated Python runtime exists but Chromium
+# was removed. Playwright resolves the exact Chromium revision pinned by its package.
+New-Item -ItemType Directory -Force -Path $graphicsBrowsers | Out-Null
+$previousBrowserPath = $env:PLAYWRIGHT_BROWSERS_PATH
+try {
+    $env:PLAYWRIGHT_BROWSERS_PATH = $graphicsBrowsers
+    & $graphicsPython -m playwright install chromium
+    if ($LASTEXITCODE -ne 0) { throw "Could not install the pinned Chromium browser for Atom GPU graphics." }
+} finally {
+    $env:PLAYWRIGHT_BROWSERS_PATH = $previousBrowserPath
+}
+Set-AtomHighPerformanceGpuPreference -BrowserRoots @($graphicsBrowsers)
+
+foreach ($file in @("atom.py", "media_motion.py", "server_graphics.py", "server_hyperframes.py", "server_gpu.py", "server_jobs.py")) {
+    $destination = Join-Path $workspace $file
+    $temporary = "$destination.download"
+    Copy-Item -Force (Join-Path $releaseRoot $file) $temporary
+    Move-Item -Force $temporary $destination
+}
+$config = Join-Path $workspace "atom.json"
+$registryConfig = "$config.download"
+Copy-Item -Force (Join-Path $releaseRoot "atom.json") $registryConfig
+if (-not (Test-Path $config)) {
+    Move-Item -Force $registryConfig $config
+} else {
+    $configValue = Get-Content -Raw -Path $config | ConvertFrom-Json
+    $registryValue = Get-Content -Raw -Path $registryConfig | ConvertFrom-Json
+    foreach ($property in @("id", "host", "port")) {
+        if ($configValue.PSObject.Properties.Name -contains $property) {
+            $registryValue.$property = $configValue.$property
+        }
+    }
+    if ($registryValue.port -eq 8090) { $registryValue.port = 9077 }
+    if ($registryValue.host -eq "127.0.0.1") { $registryValue.host = "0.0.0.0" }
+    $registryValue | ConvertTo-Json -Depth 10 | Set-Content -Path $config -Encoding utf8
+    Remove-Item -Force $registryConfig
+}
+
+# Keep node identity and network settings. Atom refreshes its managed model registry.
+$launcher = Join-Path $workspace "atom.cmd"
+$pythonCommand = if ($python.Name -eq "py") { "py -3" } else { '"' + $python.Source + '"' }
+$launcherContent = "@echo off`r`nset `"PLAYWRIGHT_BROWSERS_PATH=$graphicsBrowsers`"`r`nset `"HYPERFRAMES_CACHE_DIR=$hyperframesCache`"`r`nset `"PYTHONPATH=$graphicsRuntime\Lib\site-packages;%PYTHONPATH%`"`r`nset `"PATH=$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);%PATH%`"`r`nset `"ATOM_HYPERFRAMES_NODE=$nodeExe`"`r`n$pythonCommand `"$workspace\atom.py`" %*`r`n"
+Set-Content -Path $launcher -Value $launcherContent -Encoding Ascii
+
+$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+$pathParts = @($userPath -split ';' | Where-Object { $_ -and $_ -ne $legacyWorkspace })
+if ($pathParts -notcontains $workspace) {
+    $newPath = (@($pathParts) + $workspace) -join ';'
+    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+}
+if (($env:Path -split ';') -notcontains $workspace) { $env:Path = "$workspace;$env:Path" }
+
+Remove-Item -Recurse -Force $releaseRoot
+Write-Host "Atom server $($Version -replace '^v', '') is installed."
+Write-Host "Run: atom start"

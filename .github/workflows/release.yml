@@ -1,0 +1,31 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: The tag is the version of the server
+        run: |
+          version="$(python -c 'import re;print(re.search(r"SERVER_VERSION = \"([^\"]+)\"", open("atom.py").read()).group(1))')"
+          test "v$version" = "${GITHUB_REF_NAME}"
+      - name: Run the suite
+        run: python -m unittest tests.test_atom tests.test_server_jobs tests.test_server_hyperframes tests.test_contract
+      - name: Build the asset and its checksum
+        run: |
+          name="atom-server-${GITHUB_REF_NAME}"
+          zip -r "${name}.zip" atom.py media_motion.py server_gpu.py server_graphics.py server_hyperframes.py server_jobs.py atom.json hyperframes/package.json hyperframes/package-lock.json hyperframes/server.mjs contract LICENSE NOTICE
+          sha256sum "${name}.zip" > "${name}.zip.sha256"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${GITHUB_REF_NAME}" "atom-server-${GITHUB_REF_NAME}.zip" "atom-server-${GITHUB_REF_NAME}.zip.sha256" --title "Atom Server ${GITHUB_REF_NAME}" --generate-notes

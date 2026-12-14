@@ -1,0 +1,16 @@
+credentials.json
+state.json
+logs/
+runtimes/
+models/
+__pycache__/
+tests/__pycache__/
+atom-smoke/
+atom-skills-test/
+newsletter-video/
+atom-output/
+**/node_modules/
+.cache/
+hyperframes/.atom-renders/
+hyperframes/renders/
+hyperframes/public/assets/
