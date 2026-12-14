@@ -1,18 +1,204 @@
 {
   "api_version": "1",
   "description": "What the Atom client may rely on from an Atom Server. A change to a path, a field or a status here must break a test on both sides.",
-  "headers": {"request": ["Authorization: Bearer <token>", "X-Request-Id (optional)", "Range (result only)"], "response": ["X-Request-Id"]},
-  "job_states": ["queued", "running", "succeeded", "failed", "cancelled"],
+  "headers": {
+    "request": [
+      "Authorization: Bearer <token>",
+      "X-Request-Id (optional)",
+      "Range (result only)"
+    ],
+    "response": [
+      "X-Request-Id"
+    ]
+  },
+  "job_states": [
+    "queued",
+    "running",
+    "succeeded",
+    "failed",
+    "cancelled"
+  ],
   "endpoints": [
-    {"id": "health", "method": "GET", "path": "/health", "auth": true, "status": [200], "response_required": ["status", "api_version"]},
-    {"id": "ready", "method": "GET", "path": "/ready", "auth": true, "status": [200, 503], "response_required": ["ready"]},
-    {"id": "status", "method": "GET", "path": "/status", "auth": true, "status": [200], "response_required": ["api_version", "activity"]},
-    {"id": "job-submit", "method": "POST", "path": "/jobs", "auth": true, "status": [200, 202], "request": {"kind": "image|render", "input": "object", "idempotency_key": "string 1-128, optional"}, "response_required": ["id", "created", "state"]},
-    {"id": "job-state", "method": "GET", "path": "/jobs/{id}", "auth": true, "status": [200, 404], "response_required": ["id", "state"]},
-    {"id": "job-result", "method": "GET", "path": "/jobs/{id}/result", "auth": true, "status": [200, 206, 416], "response_headers": ["Content-Length", "ETag", "X-Content-SHA256", "Accept-Ranges"]},
-    {"id": "job-cancel", "method": "DELETE", "path": "/jobs/{id}", "auth": true, "status": [200]},
-    {"id": "image-sync", "method": "POST", "path": "/image", "auth": true, "status": [200], "legacy": true, "response_required": ["data"]},
-    {"id": "skill-run", "method": "POST", "path": "/skills/run", "auth": true, "status": [200, 404], "legacy": true}
+    {
+      "id": "health",
+      "method": "GET",
+      "path": "/health",
+      "auth": true,
+      "status": [
+        200
+      ],
+      "response_required": [
+        "status",
+        "api_version"
+      ]
+    },
+    {
+      "id": "ready",
+      "method": "GET",
+      "path": "/ready",
+      "auth": true,
+      "status": [
+        200,
+        503
+      ],
+      "response_required": [
+        "ready"
+      ]
+    },
+    {
+      "id": "status",
+      "method": "GET",
+      "path": "/status",
+      "auth": true,
+      "status": [
+        200
+      ],
+      "response_required": [
+        "api_version",
+        "activity"
+      ]
+    },
+    {
+      "id": "job-submit",
+      "method": "POST",
+      "path": "/jobs",
+      "auth": true,
+      "status": [
+        200,
+        202
+      ],
+      "request": {
+        "kind": "image|render",
+        "input": "object",
+        "idempotency_key": "string 1-128, optional"
+      },
+      "response_required": [
+        "id",
+        "created",
+        "state"
+      ]
+    },
+    {
+      "id": "job-state",
+      "method": "GET",
+      "path": "/jobs/{id}",
+      "auth": true,
+      "status": [
+        200,
+        404
+      ],
+      "response_required": [
+        "id",
+        "state"
+      ]
+    },
+    {
+      "id": "job-result",
+      "method": "GET",
+      "path": "/jobs/{id}/result",
+      "auth": true,
+      "status": [
+        200,
+        206,
+        416
+      ],
+      "response_headers": [
+        "Content-Length",
+        "ETag",
+        "X-Content-SHA256",
+        "Accept-Ranges"
+      ]
+    },
+    {
+      "id": "job-cancel",
+      "method": "DELETE",
+      "path": "/jobs/{id}",
+      "auth": true,
+      "status": [
+        200
+      ]
+    },
+    {
+      "id": "image-sync",
+      "method": "POST",
+      "path": "/image",
+      "auth": true,
+      "status": [
+        200
+      ],
+      "legacy": true,
+      "response_required": [
+        "data"
+      ]
+    },
+    {
+      "id": "skill-run",
+      "method": "POST",
+      "path": "/skills/run",
+      "auth": true,
+      "status": [
+        200,
+        404
+      ],
+      "legacy": true
+    },
+    {
+      "id": "health-live",
+      "method": "GET",
+      "path": "/v2/health/live",
+      "auth": true,
+      "status": [
+        200
+      ],
+      "response_required": [
+        "live"
+      ],
+      "standard": "Open Inference Protocol"
+    },
+    {
+      "id": "health-ready",
+      "method": "GET",
+      "path": "/v2/health/ready",
+      "auth": true,
+      "status": [
+        200,
+        503
+      ],
+      "response_required": [
+        "ready"
+      ],
+      "standard": "Open Inference Protocol"
+    },
+    {
+      "id": "openai-images",
+      "method": "POST",
+      "path": "/v1/images/generations",
+      "auth": true,
+      "status": [
+        200
+      ],
+      "request": {
+        "prompt": "string",
+        "size": "WxH, default 1024x1024",
+        "n": "1",
+        "response_format": "b64_json"
+      },
+      "response_required": [
+        "created",
+        "data"
+      ],
+      "standard": "OpenAI images API"
+    },
+    {
+      "id": "openai-chat",
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "auth": true,
+      "status": [
+        200
+      ],
+      "standard": "OpenAI chat completions"
+    }
   ],
   "unauthenticated_status": 401
 }

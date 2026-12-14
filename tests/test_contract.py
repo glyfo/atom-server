@@ -31,7 +31,7 @@ class ServerContract(unittest.TestCase):
 
     def test_every_endpoint_of_the_contract_answers_as_it_says(self) -> None:
         self.assertEqual("1", self.raw("GET", "/health")[2] and json.loads(self.raw("GET", "/health")[2])["api_version"])
-        for name in ("health", "ready", "status"):
+        for name in ("health", "ready", "status", "health-live", "health-ready"):
             status, _, body = self.raw("GET", ENDPOINTS[name]["path"])
             self.expect(name, status, body)
         with patch.object(base.server_api.JobShim, "_generate_image", return_value=self.generated(self.png())):

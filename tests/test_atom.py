@@ -211,6 +211,36 @@ class AtomTestCase(unittest.TestCase):
     def generated(self, data):
         return {"status": "completed", "profile": "z-image-turbo-q4", "seed": -1, "resolved_seed": 7, "data": [{"b64_json": base64.b64encode(data).decode("ascii")}], "gpu_metrics": {"available": True, "samples": 2}, "resource_policy": {}}
 
+    def test_the_openai_image_api_answers_with_one_base64_image(self):
+        data = self.png()
+        seen = {}
+
+        def make(handler, body):
+            seen.update(body)
+            return self.generated(data)
+
+        with patch.object(server_api.AtomHandler, "_generate_image", make):
+            status, _response, body = self.raw("POST", "/v1/images/generations", {"prompt": "a vine row", "size": "512x768", "n": 1, "response_format": "b64_json", "model": "ignored"})
+        answer = json.loads(body)
+        self.assertEqual(200, status)
+        self.assertEqual(base64.b64decode(answer["data"][0]["b64_json"]), data)
+        self.assertIn("created", answer)
+        self.assertEqual((seen["prompt"], seen["width"], seen["height"]), ("a vine row", 512, 768))
+
+    def test_the_openai_image_api_refuses_what_atom_does_not_make(self):
+        for body in ({"prompt": "a", "n": 2}, {"prompt": "a", "response_format": "url"}, {"prompt": "a", "size": "big"}, {"size": "512x512"}):
+            status, _response, _body = self.raw("POST", "/v1/images/generations", body)
+            self.assertEqual(400, status, body)
+        self.assertEqual(401, self.request("POST", "/v1/images/generations", json.dumps({"prompt": "a"}), token=False)[0])
+
+    def test_the_open_inference_protocol_health_routes_answer_live_and_ready(self):
+        status, _response, body = self.raw("GET", "/v2/health/live")
+        self.assertEqual((200, {"live": True}), (status, json.loads(body)))
+        status, _response, body = self.raw("GET", "/v2/health/ready")
+        self.assertIn(status, (200, 503))
+        self.assertEqual(status == 200, json.loads(body)["ready"])
+        self.assertEqual(401, self.request("GET", "/v2/health/live", token=False)[0])
+
     def test_an_image_job_answers_at_once_and_its_result_is_downloaded_whole_or_in_parts_and_checked(self):
         import hashlib
 

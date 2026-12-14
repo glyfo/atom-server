@@ -237,6 +237,8 @@ class AtomHandler(BaseHTTPRequestHandler):
                 report["activity"] = self._activity()
                 self._json(200, report)
             elif self.path == "/ready": self._ready()
+            elif self.path == "/v2/health/live": self._json(200, {"live": True})
+            elif self.path == "/v2/health/ready": self._ready(standard=True)
             elif self.path == "/image/status": self._json(200, _system.image_probe(self.server.config))
             elif self.path == "/graphics/status":
                 self._json(200, self.server.graphics_status())
@@ -412,6 +414,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             elif self.path == "/decide": self._decide(body)
             elif self.path == "/extract": self._extract(body)
             elif self.path == "/image": self._image(body)
+            elif self.path == "/v1/images/generations": self._openai_image(body)
             elif self.path == "/skills/run": self._skill_run(body)
             elif self.path == "/jobs": self._job_submit(body)
             elif self.path == "/video":
@@ -429,12 +432,20 @@ class AtomHandler(BaseHTTPRequestHandler):
             _config.log_event("job cancel requested", job=job.id, state=job.state, request=self.request_id)
             self._json(200, job.to_dict())
         except _config.AtomError as error: self._error(error)
-    def _ready(self) -> None:
-        """Ready means that it can do the work: the setup is done and at least one capability is ready. `/health` only says that the process answers."""
+    def _ready(self, standard: bool = False) -> None:
+        """Ready means that it can do the work: the setup is done and at least one capability is ready. `/health` only says that the process answers.
+
+        `/v2/health/ready` is the same answer in the shape of the Open Inference Protocol: 200 when ready and 503 when not.
+        """
         bootstrap = _config.load_state(self.server.workspace).get("bootstrap", {"status": "not_started"})
         capabilities = _status.node_status(self.server.workspace, self.server.config).get("capabilities", {})
         usable = sorted(name for name, state in capabilities.items() if state == "ready")
-        self._json(200, {"ready": bootstrap.get("status") in ("ready", "complete", "completed") and bool(usable), "bootstrap": bootstrap, "capabilities_ready": usable})
+        ready = bootstrap.get("status") in ("ready", "complete", "completed") and bool(usable)
+        if standard:
+            self._json(200 if ready else 503, {"ready": ready})
+            return
+        self._json(200, {"ready": ready, "bootstrap": bootstrap, "capabilities_ready": usable})
+
     def _activity(self) -> dict:
         """What the server is doing now and who waits, which a client reads to say why it waits."""
         gate = self.server.gpu_admission.status()
@@ -682,6 +693,26 @@ class AtomHandler(BaseHTTPRequestHandler):
             response = self._generate_image(body)
         response["execution"] = {"host": "atom-server", "platform": "windows", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda", "elapsed_ms": round((time.monotonic() - started) * 1000), "gpu": response.pop("gpu_metrics", {}), "resource_policy": response.pop("resource_policy", {})}
         self._json(200, response)
+
+    def _openai_image(self, body: dict) -> None:
+        """`POST /v1/images/generations`: the image API of OpenAI, so that its clients work. One image, as base64, at a size that Atom can make."""
+        if body.get("n", 1) != 1:
+            raise _config.AtomError("n must be 1: Atom makes one image per request")
+        if body.get("response_format", "b64_json") != "b64_json":
+            raise _config.AtomError("response_format must be b64_json: Atom does not host images at a URL")
+        size = body.get("size", "1024x1024")
+        try:
+            width, height = (int(part) for part in str(size).split("x", 1))
+        except ValueError as error:
+            raise _config.AtomError("size must look like 1024x1024") from error
+        asked = {"prompt": body.get("prompt"), "width": width, "height": height}
+        for name in ("steps", "seed", "negative_prompt"):
+            if name in body:
+                asked[name] = body[name]
+        started = time.monotonic()
+        with self.server.gpu_admission.image(), self.server.image_lock:
+            response = self._generate_image(asked)
+        self._json(200, {"created": int(time.time()), "data": response["data"], "model": response.get("profile"), "elapsed_ms": round((time.monotonic() - started) * 1000)})
 
     def _generate_image(self, body: dict) -> dict:
         prompt = body.get("prompt")
