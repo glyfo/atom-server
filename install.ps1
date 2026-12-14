@@ -189,10 +189,13 @@ New-Item -ItemType Directory -Force -Path $hyperframesRoot | Out-Null
 $releaseZip = Join-Path $env:TEMP "atom-server-$Version.zip"
 $releaseRoot = Join-Path $env:TEMP "atom-server-$Version"
 Invoke-WebRequest -UseBasicParsing -Uri "$Repository/$Version/atom-server-$Version.zip" -OutFile $releaseZip
-$releaseSums = (Invoke-WebRequest -UseBasicParsing -Uri "$Repository/$Version/atom-server-$Version.zip.sha256").Content
-$expectedHash = ([string]$releaseSums).Trim().Split()[0].ToLowerInvariant()
+# GitHub serves the .sha256 asset as application/octet-stream, and Invoke-WebRequest then gives its Content as bytes, not text: save it and read the file.
+$releaseSumsFile = "$releaseZip.sha256"
+Invoke-WebRequest -UseBasicParsing -Uri "$Repository/$Version/atom-server-$Version.zip.sha256" -OutFile $releaseSumsFile
+$expectedHash = ((Get-Content -Raw -Path $releaseSumsFile).Trim() -split '\s+')[0].ToLowerInvariant()
+Remove-Item -Force $releaseSumsFile
 $actualHash = (Get-FileHash -Algorithm SHA256 $releaseZip).Hash.ToLowerInvariant()
-if ($actualHash -ne $expectedHash) { Remove-Item -Force $releaseZip; throw "The Atom Server release does not match its SHA-256." }
+if ($actualHash -ne $expectedHash) { Remove-Item -Force $releaseZip; throw "The Atom Server release does not match its SHA-256 (expected $expectedHash, downloaded $actualHash)." }
 if (Test-Path $releaseRoot) { Remove-Item -Recurse -Force $releaseRoot }
 Expand-Archive -Path $releaseZip -DestinationPath $releaseRoot -Force
 Remove-Item -Force $releaseZip

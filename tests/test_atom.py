@@ -887,6 +887,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("& $launcher start", installer)
         self.assertIn("atom-server-$Version.zip.sha256", installer)
         self.assertIn("does not match its SHA-256", installer)
+        self.assertIn("-OutFile $releaseSumsFile", installer)
+        self.assertNotIn("(Invoke-WebRequest -UseBasicParsing -Uri \"$Repository/$Version/atom-server-$Version.zip.sha256\").Content", installer)
         self.assertNotIn("raw.githubusercontent.com", installer)
         self.assertIn("function Clear-StaleAtomServerRecord", installer)
         self.assertIn("function Stop-AtomServices", installer)
