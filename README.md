@@ -43,7 +43,7 @@ See [`docs/atom-server-jobs-api.md`](docs/atom-server-jobs-api.md). The contract
 
 ## Standards
 
-The routes follow the interfaces that other servers of this kind already offer, so existing clients work: the chat API of OpenAI (`/v1/chat/completions`, `/v1/models`), its image API (`/v1/images/generations`: one image per request, as base64) and the health routes of the Open Inference Protocol (`/v2/health/live`, `/v2/health/ready`). Jobs, rendering and the Atom-specific routes have no market standard and are described in the [contract](contract/atom-server-api.v1.json).
+The routes follow the interfaces that other servers of this kind already offer, so existing clients work: the chat API of OpenAI (`/v1/chat/completions`, `/v1/models`), its image API (`/v1/images/generations`: one image per request, as base64) and the health routes of the Open Inference Protocol (`/v2/health/live`, `/v2/health/ready`). Jobs, rendering and the Atom-specific routes have no market standard and are described in the [contract](contract/atom-server-api.v1.json), which is also published as an [OpenAPI 3.1 document](contract/openapi.json).
 
 ## Install (Windows, no elevation)
 
@@ -86,6 +86,10 @@ tests/  contract/  docs/  hyperframes/  install.ps1  pyproject.toml
 ```
 
 A module imports only the ones above it in this list order (`tests/test_package.py` enforces it), and calls across modules are written `_module.function`, so a test patches the function where it is defined.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the [changelog](CHANGELOG.md).
 
 ## License
 

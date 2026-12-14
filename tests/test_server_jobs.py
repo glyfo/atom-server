@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import threading
 import time
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
-from tests import _path  # noqa: F401
 from atom_server.gpu import GpuAdmissionGate
 from atom_server.jobs import Job, JobCancelled, JobError, JobResult, JobTable, parse_range
 

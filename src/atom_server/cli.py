@@ -13,13 +13,13 @@ import urllib.request
 import uuid
 from pathlib import Path
 
-from .hyperframes import stop_hyperframes_processes
 from . import api as _api
 from . import config as _config
 from . import deployment as _deployment
 from . import processes as _processes
-
 from . import status as _status
+from .hyperframes import stop_hyperframes_processes
+
 
 def server_message(config: dict, workspace: Path, pairing_code: str | None = None) -> str:
     urls = _status.mac_connection_urls(config)
@@ -176,7 +176,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "revoke":
         if not args.identifier: parser.error("revoke requires a client name or ID")
         return cli_revoke(args.workspace, args.identifier)
-    if args.command == "__serve": return serve(args.workspace, marker=args.marker)
+    if args.command == "__serve":
+        serve(args.workspace, marker=args.marker)
+        return 0
     if args.command == "__prepare": _deployment.prepare_services(args.workspace); return 0
     return {"pair": cli_pair, "start": cli_start, "stop": cli_stop, "status": cli_status, "version": cli_version}[args.command](args.workspace)
 

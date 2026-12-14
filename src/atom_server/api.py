@@ -2,27 +2,28 @@ from __future__ import annotations
 
 import base64
 import json
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
-import tempfile
 import uuid
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
-from .hyperframes import HyperFramesServiceError, HyperFramesServiceManager
-from .jobs import Job, JobCancelled, JobError, JobResult, JobTable, parse_range
-from .gpu import GpuAdmissionGate, GpuSampler
 from . import config as _config
 from . import deployment as _deployment
 from . import status as _status
-
 from . import system as _system
+from .gpu import GpuAdmissionGate, GpuSampler
+from .hyperframes import HyperFramesServiceError, HyperFramesServiceManager
+from .jobs import Job, JobCancelled, JobError, JobResult, JobTable, parse_range
 
-def run_hyperframes_render(server: "AtomHTTPServer", value: dict, owner: str = "", cancel: threading.Event | None = None, on_start: Callable[[], None] | None = None) -> dict:
+
+def run_hyperframes_render(server: AtomHTTPServer, value: dict, owner: str = "", cancel: threading.Event | None = None, on_start: Callable[[], None] | None = None) -> dict:
     """Render a HyperFrames project on this server. One media render runs at a time, and a GPU render also excludes image and video work."""
     provider = value.get("provider", "remote.cpu")
     started = time.monotonic()
@@ -130,7 +131,7 @@ class AtomHTTPServer(ThreadingHTTPServer):
 class JobShim:
     """What the methods of a handler need when a job calls them: the server, and the job that asks."""
 
-    def __init__(self, server: "AtomHTTPServer", job: Job) -> None:
+    def __init__(self, server: AtomHTTPServer, job: Job) -> None:
         self.server, self.job = server, job
 
 
@@ -138,14 +139,14 @@ def _sniff_media_type(data: bytes) -> str:
     return "image/png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "image/jpeg" if data.startswith(b"\xff\xd8\xff") else "application/octet-stream"
 
 
-def run_image_job(server: "AtomHTTPServer", value: dict, job: Job, workspace: Path) -> JobResult:
+def run_image_job(server: AtomHTTPServer, value: dict, job: Job, workspace: Path) -> JobResult:
     started = time.monotonic()
     shim = JobShim(server, job)
     with server.gpu_admission.image(owner=job.id, seconds=job.deadline_seconds + 60), server.image_lock:
         job.check_cancelled()
         job.running()
         _config.log_event("image generation admitted", queued_images=server.gpu_admission.status()["queued_images"], job=job.id, request=job.request_id)
-        result = shim._generate_image(value)  # type: ignore[attr-defined]
+        result = shim._generate_image(value)
     data = base64.b64decode(result["data"][0]["b64_json"])
     path = workspace / "result.bin"
     path.write_bytes(data)
@@ -154,7 +155,7 @@ def run_image_job(server: "AtomHTTPServer", value: dict, job: Job, workspace: Pa
     return JobResult(path, _sniff_media_type(data), record)
 
 
-def run_render_job(server: "AtomHTTPServer", value: dict, job: Job, workspace: Path) -> JobResult:
+def run_render_job(server: AtomHTTPServer, value: dict, job: Job, workspace: Path) -> JobResult:
     finished = threading.Event()
 
     def alive() -> None:
@@ -206,11 +207,11 @@ class AtomHandler(BaseHTTPRequestHandler):
     def _body(self, maximum: int = _config.MAX_BODY) -> dict:
         raw_length = self.headers.get("Content-Length")
         try: length = int(raw_length or "-1")
-        except ValueError: raise _config.AtomError("Content-Length is invalid", 400)
+        except ValueError: raise _config.AtomError("Content-Length is invalid", 400) from None
         if length < 0: raise _config.AtomError("Content-Length is required", 411)
         if length > maximum: raise _config.AtomError("Request body exceeds limit", 413, "request_too_large")
         try: value = json.loads(self.rfile.read(length))
-        except (UnicodeDecodeError, json.JSONDecodeError): raise _config.AtomError("Request body must be JSON", 400, "invalid_json")
+        except (UnicodeDecodeError, json.JSONDecodeError): raise _config.AtomError("Request body must be JSON", 400, "invalid_json") from None
         if not isinstance(value, dict): raise _config.AtomError("Request body must be a JSON object")
         return value
     def _guard(self) -> bool:
@@ -366,7 +367,8 @@ class AtomHandler(BaseHTTPRequestHandler):
             return
         if skill.startswith("motion."):
             try:
-                from .motion import SKILLS as motion_skills, apply_skill as apply_motion_skill
+                from .motion import SKILLS as motion_skills
+                from .motion import apply_skill as apply_motion_skill
             except ImportError as error:
                 raise _config.AtomError("Server motion Skills are not installed. Update Atom Server.", 503, "motion_runtime_unavailable") from error
             if skill not in motion_skills:
@@ -539,7 +541,7 @@ class AtomHandler(BaseHTTPRequestHandler):
             status, response = _system.runtime_request(self.server.config, "POST", "/v1/chat/completions", payload)
             if status >= 400: self._json(status, response); return
             try: text = response["choices"][0]["message"]["content"]
-            except (KeyError, IndexError, TypeError): raise _config.AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid")
+            except (KeyError, IndexError, TypeError): raise _config.AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid") from None
             _config.log_event("llama-server inference completed", model=model)
             self._json(200, {"model": model, "output": {"text": text}, "status": "completed", "metadata": {"runtime": response}})
     def _openai_chat(self, body: dict) -> None:
@@ -570,7 +572,6 @@ class AtomHandler(BaseHTTPRequestHandler):
         if not isinstance(definition, dict) or definition.get("role") == "artifact":
             raise _config.AtomError(f"Model is not available for inference: {model}", 404, "model_not_found")
         manager = self.server.deployments
-        state = _config.load_state(self.server.workspace)
         names = [definition.get("mmproj_model"), model]
         for name in names:
             if not isinstance(name, str):
@@ -615,7 +616,7 @@ class AtomHandler(BaseHTTPRequestHandler):
         try:
             text = str(response["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError):
-            raise _config.AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid")
+            raise _config.AtomError("Runtime returned an invalid completion", 502, "runtime_response_invalid") from None
         usage = dict(response["usage"]) if isinstance(response.get("usage"), dict) else None
         if usage is not None:
             usage.setdefault("source", "llama.cpp.usage")
@@ -877,6 +878,6 @@ class AtomHandler(BaseHTTPRequestHandler):
         _config.log_event("video generation completed", profile=profile_id, frames=media.get("frame_count", frames))
 
 
-JobShim._generate_image = AtomHandler._generate_image  # type: ignore[attr-defined]
-JobShim._profile_model_files = AtomHandler._profile_model_files  # type: ignore[attr-defined]
-JobShim._native_generation = AtomHandler._native_generation  # type: ignore[attr-defined]
+JobShim._generate_image = AtomHandler._generate_image
+JobShim._profile_model_files = AtomHandler._profile_model_files
+JobShim._native_generation = AtomHandler._native_generation

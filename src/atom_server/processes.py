@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
 import os
+from ctypes import wintypes
 from typing import Any
 
 from . import config as _config
+
 
 def _windows_pid_alive(pid: int, kernel32: Any | None = None, last_error: Any | None = None) -> bool:
     """Check process state without treating a stale Windows PID as alive."""

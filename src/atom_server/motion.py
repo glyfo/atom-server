@@ -13,7 +13,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-
 SCHEMA = "atom.motion-plan/v1"
 SKILLS = (
     "motion.typography", "motion.transition", "motion.camera", "motion.composition",
@@ -85,7 +84,7 @@ def _validate_config(skill: str, values: dict[str, Any]) -> None:
         raise MotionDesignError(f"Unsupported {skill} config fields: {', '.join(unknown)}")
     for key, value in values.items():
         expected, lower, upper = rules[key]
-        if not isinstance(value, expected) or isinstance(value, bool) and expected != bool:
+        if not isinstance(value, expected) or isinstance(value, bool) and expected is not bool:
             raise MotionDesignError(f"{skill}.config.{key} has an invalid type")
         if isinstance(lower, set) and value not in lower:
             raise MotionDesignError(f"{skill}.config.{key} must be one of: {', '.join(sorted(lower))}")

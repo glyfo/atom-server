@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from tests import _path  # noqa: F401
-from atom_server import hyperframes as server_hyperframes, processes as server_processes
+from atom_server import hyperframes as server_hyperframes
+from atom_server import processes as server_processes
 from atom_server.hyperframes import HyperFramesServiceError, HyperFramesServiceManager, _producer_render_body, _select_video_encoder
 
 

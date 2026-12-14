@@ -2,32 +2,26 @@ import base64
 import ctypes
 import hashlib
 import http.client
-import importlib.util
 import io
 import json
 import socket
-import shutil
 import subprocess
 import tempfile
 import threading
 import time
 import unittest
 import zipfile
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 from pathlib import Path
-from unittest.mock import ANY, Mock, patch
+from unittest.mock import Mock, patch
 
-
-import base64
-
-from tests import _path  # noqa: F401
-from atom_server import config as server_config
-from atom_server import system as server_system
-from atom_server import processes as server_processes
-from atom_server import deployment as server_deployment
 from atom_server import api as server_api
-from atom_server import status as server_status
 from atom_server import cli as server_cli
+from atom_server import config as server_config
+from atom_server import deployment as server_deployment
+from atom_server import processes as server_processes
+from atom_server import status as server_status
+from atom_server import system as server_system
 
 
 class AtomTestCase(unittest.TestCase):
@@ -529,7 +523,6 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(payload["init_image"], image)
 
     def test_video_status_separates_text_and_image_conditioned_profiles(self):
-        config = server_config.load_config(self.workspace)
         text_model = self.workspace / "t2v.gguf"
         text_model.write_bytes(b"model")
         state = server_config.load_state(self.workspace)

@@ -8,8 +8,6 @@ import sys
 import unittest
 from pathlib import Path
 
-from tests import _path  # noqa: F401
-
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src" / "atom_server"
 # bottom to top: a module imports only the ones before it

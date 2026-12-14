@@ -9,7 +9,23 @@ description = "Atom Server: the Windows GPU node of Atom (jobs API, leases, Hype
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "Apache-2.0" }
+authors = [{ name = "GLYFO LABS LLC" }]
+keywords = ["inference", "gpu", "llama.cpp", "stable-diffusion", "hyperframes", "windows"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: Microsoft :: Windows",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/glyfo/atom-server"
+Issues = "https://github.com/glyfo/atom-server/issues"
+Changelog = "https://github.com/glyfo/atom-server/blob/main/CHANGELOG.md"
 
 [project.scripts]
 atom-server = "atom_server.cli:main"
@@ -22,3 +38,26 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 atom_server = ["atom.json"]
+
+[tool.ruff]
+line-length = 160
+target-version = "py310"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+# The code keeps short statements on one line and long lines; that style is kept, and the rest is enforced.
+ignore = ["E501", "E701", "E702"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["atom_server"]
+
+[tool.mypy]
+python_version = "3.10"
+platform = "win32"
+files = ["src/atom_server"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+check_untyped_defs = false
+# The code was written without types. These categories are a known backlog, tracked in an issue, so that new code is checked for everything else.
+disable_error_code = ["union-attr", "arg-type", "dict-item", "index", "var-annotated", "assignment", "operator", "call-overload", "attr-defined"]

@@ -194,7 +194,7 @@ def _extract_project(encoded: Any, projects_root: Path) -> tuple[Path, str]:
                 reserved = {"CON", "PRN", "AUX", "NUL", *(f"COM{index}" for index in range(1, 10)), *(f"LPT{index}" for index in range(1, 10))}
                 if (not raw_name or raw_name.startswith("/") or re.match(r"^[A-Za-z]:", raw_name)
                         or any(part in {"", ".", ".."} for part in path.parts)
-                        or any(":" in part or not part or part != original or part.split(".", 1)[0].upper() in reserved for part, original in zip(windows_parts, path.parts))
+                        or any(":" in part or not part or part != original or part.split(".", 1)[0].upper() in reserved for part, original in zip(windows_parts, path.parts, strict=False))
                         or "\x00" in raw_name or stat.S_ISLNK(mode)):
                     raise HyperFramesServiceError("HyperFrames project contains an unsafe archive path", "project_archive_invalid")
                 normalized = path.as_posix()

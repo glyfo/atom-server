@@ -10,9 +10,11 @@ import time
 import uuid
 from pathlib import Path
 
+from . import __version__
 
 SERVER_PACKAGE = "atom-server"
-from . import __version__ as SERVER_VERSION  # noqa: E402
+SERVER_VERSION: str = __version__
+
 API_VERSION = "1"
 IMAGE_JOB_SECONDS = 900.0
 WATCHDOG_SECONDS = 10.0

@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import Any
 
 from . import config as _config
-
 from . import processes as _processes
 
 _NVIDIA_INFO_LOCK = threading.Lock()

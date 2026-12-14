@@ -11,13 +11,14 @@ server, so that its tests need no server.
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 import shutil
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from pathlib import Path
+from typing import Any
 
 FINAL_STATES = ("succeeded", "failed", "cancelled")
 
@@ -115,7 +116,7 @@ class JobTable:
         with self._lock:
             if key is not None and (kind, key) in self._by_key:
                 existing = self._jobs.get(self._by_key[(kind, key)])
-                if existing is not None and not (existing.state in ("failed", "cancelled")):
+                if existing is not None and existing.state not in ("failed", "cancelled"):
                     return existing, False
             job = Job("job-" + uuid.uuid4().hex[:16], kind, request_id, key, deadline_seconds)
             self._jobs[job.id] = job

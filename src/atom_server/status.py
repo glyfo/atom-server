@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from . import config as _config
-
 from . import system as _system
+
 
 def server_running(config: dict) -> bool:
     try:

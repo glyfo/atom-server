@@ -1,0 +1,27 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Atom Server version
+      description: The output of `atom version` on the node
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The call (route and body) or the command, and the answer
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log lines
+      description: From `logs/atom.log` in the node workspace. Remove tokens and pairing codes.

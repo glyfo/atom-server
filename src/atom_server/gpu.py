@@ -6,8 +6,9 @@ from __future__ import annotations
 
 import threading
 import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import Any, Callable, Iterator
+from typing import Any
 
 
 class Lease:
@@ -140,7 +141,7 @@ class GpuSampler:
         while not self._stop.wait(self.interval_seconds):
             self._capture()
 
-    def __enter__(self) -> "GpuSampler":
+    def __enter__(self) -> GpuSampler:
         self._capture()
         self._thread = threading.Thread(target=self._run, name="atom-gpu-sampler", daemon=True)
         self._thread.start()

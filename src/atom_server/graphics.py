@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import io
 import re
 import time
@@ -36,7 +37,7 @@ def _data_image(value: Any) -> tuple[str, bytes]:
         raise GraphicsError("input.image must be PNG, JPEG, or WebP and no larger than 12 MB")
     try:
         raw = base64.b64decode(encoded, validate=True)
-    except (ValueError, base64.binascii.Error) as error:
+    except (ValueError, binascii.Error) as error:
         raise GraphicsError("input.image contains invalid base64 data") from error
     if not raw or len(raw) > MAX_IMAGE_BYTES:
         raise GraphicsError("input.image must be nonempty and no larger than 12 MB")
