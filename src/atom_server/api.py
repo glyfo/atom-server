@@ -16,6 +16,7 @@ from typing import Any
 
 from . import config as _config
 from . import deployment as _deployment
+from . import power as _power
 from . import status as _status
 from . import system as _system
 from .gpu import GpuAdmissionGate, GpuSampler
@@ -236,6 +237,7 @@ class AtomHandler(BaseHTTPRequestHandler):
                 report["services"] = {"hyperframes": self.server.hyperframes.status()}
                 report["api_version"] = _config.API_VERSION
                 report["activity"] = self._activity()
+                report["power"] = _power.status()
                 self._json(200, report)
             elif self.path == "/ready": self._ready()
             elif self.path == "/v2/health/live": self._json(200, {"live": True})

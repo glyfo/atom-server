@@ -2,6 +2,10 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.3
+
+- The server asks Windows not to suspend the node while it runs (`SetThreadExecutionState` with `ES_SYSTEM_REQUIRED`, from the thread that serves). The node is a laptop, and after its idle time it suspended: the Mac lost the server in the middle of a production three times in two days ("Host is down", then "Connection refused"). `/status` reports it in `power` (`keep_awake` and the reason). The display may still go off, and a suspend that a person asks for with the lid or the power button is not stopped: that needs the power plan of the machine (`powercfg /change standby-timeout-ac 0`).
+
 ## 0.6.2
 
 - A text runtime that an image released to free GPU memory is reported as `idle` ("the first request starts it") and no longer as `blocked`, in `/status` and `atom status`. `/ready` counts an idle capability as usable and lists it in `capabilities_idle`. A client that checked for `ready` before a test no longer aborts right after an image was made.

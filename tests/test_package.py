@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src" / "atom_server"
 # bottom to top: a module imports only the ones before it
-LAYERS = ["config", "processes", "jobs", "gpu", "graphics", "motion", "system", "hyperframes", "deployment", "status", "api", "cli"]
+LAYERS = ["config", "power", "processes", "jobs", "gpu", "graphics", "motion", "system", "hyperframes", "deployment", "status", "api", "cli"]
 
 
 def imported_siblings(path: Path) -> set[str]:

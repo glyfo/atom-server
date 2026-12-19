@@ -16,6 +16,7 @@ from pathlib import Path
 from . import api as _api
 from . import config as _config
 from . import deployment as _deployment
+from . import power as _power
 from . import processes as _processes
 from . import status as _status
 from .hyperframes import stop_hyperframes_processes
@@ -45,9 +46,13 @@ def serve(workspace: Path, pairing_code: str | None = None, marker: str | None =
     _config.save_state(workspace, state)
     server = _api.AtomHTTPServer((config["host"], int(config["port"])), workspace)
     print(server_message(config, workspace, pairing_code))
+    awake = _power.keep_awake()
+    if sys.platform == "win32":
+        print("Keeping the node awake while the server runs" if awake else f"Could not keep the node awake: {_power.status()['reason']}")
     try:
         server.serve_forever()
     finally:
+        _power.release()
         server.server_close()
         state = _config.load_state(workspace)
         if state.get("server", {}).get("pid") == os.getpid():

@@ -31,6 +31,10 @@ Every call except pairing needs the token that `atom pair` issues.
 
 > **Note:** video generation with the Wan models (`/video`) is experimental and is not validated for production.
 
+## Keeping the node awake
+
+While it runs, the server asks Windows not to suspend the node (`/status` shows `power.keep_awake`). It does not stop a suspend that a person asks for with the lid or the power button; for a laptop that must serve with the lid closed, set the power plan: `powercfg /change standby-timeout-ac 0` and the lid action to "Do nothing".
+
 ## How long work runs
 
 Images and renders take minutes, so they run as **jobs**: `POST /jobs` answers at once with an id, `GET /jobs/<id>` says the state and progress, `GET /jobs/<id>/result` downloads the file, and `DELETE /jobs/<id>` cancels it.
