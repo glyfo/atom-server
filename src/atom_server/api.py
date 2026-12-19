@@ -779,8 +779,8 @@ class AtomHandler(BaseHTTPRequestHandler):
                         _deployment.ensure_image_runtime(self.server.workspace, self.server.config)
                     except _config.AtomError:
                         raise
-                    except Exception as error:  # noqa: BLE001 - whatever keeps it down is reported to the client
-                        raise _config.AtomError(f"stable-diffusion.cpp could not be started: {error}", 503, "image_runtime_unavailable") from error
+                    except Exception as failure:  # noqa: BLE001 - whatever keeps it down is reported to the client
+                        raise _config.AtomError(f"stable-diffusion.cpp could not be started: {failure}", 503, "image_runtime_unavailable") from failure
             probe = _system.image_probe(self.server.config)
         if not probe["model_api"]:
             raise _config.AtomError("stable-diffusion.cpp is not ready. Check atom status and logs/stable-diffusion.log.", 503, "image_runtime_unavailable")
