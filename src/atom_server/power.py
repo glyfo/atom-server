@@ -21,7 +21,7 @@ _state: dict[str, Any] = {"keep_awake": False, "reason": "not asked"}
 def _kernel32() -> Any:
     import ctypes
 
-    return ctypes.windll.kernel32  # type: ignore[attr-defined]
+    return ctypes.windll.kernel32
 
 
 def keep_awake(kernel32: Any = None) -> bool:
