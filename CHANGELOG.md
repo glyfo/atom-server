@@ -2,6 +2,10 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.4
+
+- An image request that finds the image runtime (stable-diffusion.cpp) down starts it from what is installed, once (a lock makes the other requests wait for it), and goes on. Before, the runtime was started only by `atom start` on the Windows host: after a suspension or a crash every image failed with `image_runtime_unavailable` until a person went to the node, and `/status` kept `image`, `video`, `text_to_video` and `image_to_video` as `blocked`. If it cannot be started the answer says why.
+
 ## 0.6.3
 
 - The server asks Windows not to suspend the node while it runs (`SetThreadExecutionState` with `ES_SYSTEM_REQUIRED`, from the thread that serves). The node is a laptop, and after its idle time it suspended: the Mac lost the server in the middle of a production three times in two days ("Host is down", then "Connection refused"). `/status` reports it in `power` (`keep_awake` and the reason). The display may still go off, and a suspend that a person asks for with the lid or the power button is not stopped: that needs the power plan of the machine (`powercfg /change standby-timeout-ac 0`).

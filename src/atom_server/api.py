@@ -81,7 +81,7 @@ class AtomHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     def __init__(self, address: tuple[str, int], workspace: Path):
         self.workspace = workspace; self.config = _config.load_config(workspace); self.credentials = _config.load_credentials(workspace)
-        self.pairing_lock = threading.Lock(); self.inference_lock = threading.Lock(); self.graphics_lock = threading.Lock(); self.image_lock = threading.Lock(); self.gpu_admission = GpuAdmissionGate(); self.graphics_status_lock = threading.Lock(); self.media_render_lock = threading.Lock()
+        self.pairing_lock = threading.Lock(); self.inference_lock = threading.Lock(); self.graphics_lock = threading.Lock(); self.image_lock = threading.Lock(); self.gpu_admission = GpuAdmissionGate(); self.graphics_status_lock = threading.Lock(); self.media_render_lock = threading.Lock(); self.image_runtime_lock = threading.Lock()
         self.graphics_status_cache: dict[str, Any] | None = None; self.graphics_status_checked_at = 0.0
         self.deployments = _deployment.DeploymentManager(workspace, self.config)
         self.hyperframes = HyperFramesServiceManager(workspace, self.config)
@@ -771,6 +771,17 @@ class AtomHandler(BaseHTTPRequestHandler):
 
     def _native_generation(self, mode: str, payload: dict, collect_gpu: bool = False) -> dict:
         probe = _system.image_probe(self.server.config)
+        if not probe["model_api"]:
+            with self.server.image_runtime_lock:  # one request starts it; the others wait and find it running
+                if not _system.image_probe(self.server.config)["model_api"]:
+                    _config.log_event("image runtime is down: starting it")
+                    try:
+                        _deployment.ensure_image_runtime(self.server.workspace, self.server.config)
+                    except _config.AtomError:
+                        raise
+                    except Exception as error:  # noqa: BLE001 - whatever keeps it down is reported to the client
+                        raise _config.AtomError(f"stable-diffusion.cpp could not be started: {error}", 503, "image_runtime_unavailable") from error
+            probe = _system.image_probe(self.server.config)
         if not probe["model_api"]:
             raise _config.AtomError("stable-diffusion.cpp is not ready. Check atom status and logs/stable-diffusion.log.", 503, "image_runtime_unavailable")
         status, job = _system.image_request(self.server.config, "POST", f"/sdcpp/v1/{mode}", payload)

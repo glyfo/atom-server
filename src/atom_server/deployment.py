@@ -278,6 +278,14 @@ def prepare_catalog_models(workspace: Path, config: dict) -> None:
         wait_for_deployment(workspace, str(job["id"]))
 
 
+def ensure_image_runtime(workspace: Path, config: dict) -> None:
+    """Start the image runtime (stable-diffusion.cpp) from what is already installed. `atom start` does it once; when the node resumes from a suspension or the process dies,
+    nobody does it again until a person goes to the Windows host, so the first image that finds it down asks for it."""
+    profile = DeploymentManager(workspace, config).deploy_image_stack()  # checks the model files; it downloads only what is missing
+    _system.start_image_runtime(workspace, config, profile)
+    _system.refresh_image_model_catalog(config)
+
+
 def prepare_services(workspace: Path) -> None:
     """Provision local services from a detached worker and persist its result."""
     config = _config.load_config(workspace)

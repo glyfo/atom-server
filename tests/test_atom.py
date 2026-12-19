@@ -543,6 +543,27 @@ class AtomTestCase(unittest.TestCase):
             _, body = self.request("GET", "/video/status")
         self.assertEqual(body["tasks"], {"text_to_video": "blocked", "image_to_video": "blocked"})
 
+    def test_an_image_that_finds_the_runtime_down_starts_it_once_and_goes_on(self):
+        """The node resumed from a suspension and the image process was gone: nobody started it until a person went to the Windows host."""
+        probes = iter([{"model_api": False}, {"model_api": False}, {"model_api": True, "models": ["z-image-turbo-q4"]}])
+        handler = server_api.AtomHandler.__new__(server_api.AtomHandler)
+        handler.server = Mock(workspace=self.workspace, config={}, image_runtime_lock=threading.Lock())
+        with patch.object(server_system, "image_probe", side_effect=lambda config: next(probes)), patch.object(server_deployment, "ensure_image_runtime") as start, \
+                patch.object(server_system, "image_request", return_value=(500, {})):
+            with self.assertRaises(server_config.AtomError) as raised:
+                handler._native_generation("img_gen", {})
+        start.assert_called_once()  # it was started; the request then went on to the runtime (and the stand-in refused it)
+        self.assertEqual("img_gen_failed", raised.exception.code)
+
+    def test_an_image_runtime_that_cannot_be_started_says_why(self):
+        handler = server_api.AtomHandler.__new__(server_api.AtomHandler)
+        handler.server = Mock(workspace=self.workspace, config={}, image_runtime_lock=threading.Lock())
+        with patch.object(server_system, "image_probe", return_value={"model_api": False}), patch.object(server_deployment, "ensure_image_runtime", side_effect=RuntimeError("sd-server.exe is not installed")):
+            with self.assertRaises(server_config.AtomError) as raised:
+                handler._native_generation("img_gen", {})
+        self.assertEqual("image_runtime_unavailable", raised.exception.code)
+        self.assertIn("could not be started", str(raised.exception))
+
     def test_image_request_forwards_negative_prompt_to_runtime(self):
         image = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"x" * 8).decode("ascii")
         generated = {"result": {"images": [{"b64_json": image}]}}
