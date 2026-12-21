@@ -29,6 +29,7 @@ MAX_PROJECT_FILES = 512
 # HyperFrames returns MP4s through the Atom JSON API as base64. Keep this
 # limit high enough for production masters while bounding memory use.
 MAX_OUTPUT_BYTES = 256 * 1024 * 1024
+MAX_RENDER_WORKERS = 8  # browser pages that may capture at once: more than the processors of the node do not help
 MAX_RENDER_MS = 4 * 60 * 60 * 1000
 START_TIMEOUT_SECONDS = 30
 SERVICE_PORTS = {"cpu": 9187, "gpu": 9189}
@@ -153,15 +154,20 @@ def _producer_render_body(
     quality: str,
     render_ms: int,
     gpu_encoding: bool,
+    workers: int = 1,
+    capture: str = "screenshot",
 ) -> dict[str, Any]:
-    """Build a Producer request; use its supported screenshot route for GPU renders."""
+    """Build a Producer request; use its supported screenshot route for GPU renders.
+
+    `workers` is the number of browser pages that capture frames at the same time (each takes a stretch of the frames). `capture` is `screenshot` (a screenshot of the page for every
+    frame, the route that works on this node) or `fast` (the Producer chooses its own route, which captures the canvas directly and failed at frame 0 on this GPU node with 0.10.15)."""
     body = {
         "projectDir": str(project), "entryFile": entry_file, "fps": fps,
-        "quality": quality, "format": "mp4", "workers": 1,
+        "quality": quality, "format": "mp4", "workers": workers,
         "maxRenderMs": render_ms, "bestEffort": False, "gpu": gpu_encoding,
         "outputPath": str(output_path), "debug": False,
     }
-    if mode == "gpu":
+    if mode == "gpu" and capture == "screenshot":
         # Keep WebGL hardware rendering and NVENC; avoid the drawElement capture
         # path that failed at frame 0 on this Windows GPU node.
         body["forceScreenshot"] = True
@@ -543,6 +549,13 @@ class HyperFramesServiceManager:
             render_ms = request.get("max_render_ms", 15 * 60 * 1000)
             if not isinstance(render_ms, int) or isinstance(render_ms, bool) or not 1000 <= render_ms <= MAX_RENDER_MS:
                 raise HyperFramesServiceError("max_render_ms must be between 1 second and 4 hours", "render_input_invalid")
+            workers = request.get("workers", 1)
+            limit = max(1, min(MAX_RENDER_WORKERS, os.cpu_count() or 1))
+            if not isinstance(workers, int) or isinstance(workers, bool) or not 1 <= workers <= limit:
+                raise HyperFramesServiceError(f"workers must be an integer from 1 to {limit} (the processors of this node, at most {MAX_RENDER_WORKERS})", "render_input_invalid")
+            capture = request.get("capture", "screenshot")
+            if capture not in {"screenshot", "fast"}:
+                raise HyperFramesServiceError("capture must be screenshot or fast", "render_input_invalid")
             use_gpu_encoder = encoder["gpu_encoding"]
             request_id = str(uuid.uuid4())
             render_status, rendered = _http_json(
@@ -550,7 +563,7 @@ class HyperFramesServiceManager:
                 timeout=(render_ms / 1000) + 60, request_id=request_id,
                 body=_producer_render_body(
                     mode, project, output_path, entry_file=entry_file, fps=fps,
-                    quality=quality, render_ms=render_ms, gpu_encoding=use_gpu_encoder,
+                    quality=quality, render_ms=render_ms, gpu_encoding=use_gpu_encoder, workers=workers, capture=capture,
                 ),
             )
             if render_status >= 300 or rendered.get("success") is not True:
@@ -577,7 +590,8 @@ class HyperFramesServiceManager:
                 "provider": provider, "host": "atom-server", "platform": "windows",
                 "browser_gpu": "hardware" if mode == "gpu" else "software",
                 "browser_renderer": gpu_probe.get("renderer") if gpu_probe else "SwiftShader/software",
-                "capture_mode_requested": "screenshot" if mode == "gpu" else "producer-auto",
+                "capture_mode_requested": capture if mode == "gpu" else "producer-auto",
+                "workers": workers, "cpu_count": os.cpu_count(),
                 "video_encoder": encoder["encoder"],
                 "gpu_encoding": use_gpu_encoder,
                 "render_elapsed_ms": round((time.monotonic() - started) * 1000),

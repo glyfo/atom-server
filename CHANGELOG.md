@@ -2,6 +2,10 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.6
+
+- A render may ask for more than one worker and for another way of capturing: `workers` (1 up to the processors of the node, at most 8) and `capture` (`screenshot`, the way that works on this node, or `fast`, which leaves the choice to the Producer and failed at frame 0 on this GPU node with HyperFrames 0.10.15). The server sent `workers: 1` always, and a render of 1,050 frames took about 100 s with one browser page capturing at about 10 frames a second while the GPU was almost idle (51 to 56 C, 18 W). The `execution` of a render says the `workers`, the `capture` and the `cpu_count` that it used, and `/system` says `cpu_count`. Nothing changes for a client that does not ask.
+
 ## 0.6.5
 
 - The GPU is measured for why it is slow, not only for how busy it is. The samples that the server takes while a picture or a render is made now carry the temperature, the power, the clock of the cores and the reasons for which the GPU lowers its clock (power cap, thermal slowdown), and the summary of a job (`result.execution.gpu`) says the peak temperature, the lowest and the mean clock, the peak power and the slowdowns seen. A laptop GPU took 204 s for a picture that took 155 s the hour before, and nothing said why. `/status` has a `gpu` block with the same fields for now.

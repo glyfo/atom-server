@@ -462,7 +462,7 @@ def discover_system(config: dict, workspace: Path) -> dict:
     return {
         "id": config["id"], "package": _config.SERVER_PACKAGE, "version": _config.SERVER_VERSION, "platform": "windows" if os.name == "nt" else sys.platform,
         "windows_version": platform.version() if os.name == "nt" else None,
-        "python_version": platform.python_version(), "cpu": platform.processor() or platform.machine(),
+        "python_version": platform.python_version(), "cpu": platform.processor() or platform.machine(), "cpu_count": os.cpu_count(),
         "ram_mb": _ram_mb(), "disk_free_mb": usage.free // 1024 // 1024, "gpu": gpu,
         "software": {"python": {"available": sys.version_info >= (3, 10)}, "llama-server": {"available": bool(llama), "path": llama, "acceleration": llama_acceleration_status(config, workspace)}, "runtime": {"connected": runtime_connected(config)}},
     }
