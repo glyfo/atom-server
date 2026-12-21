@@ -255,6 +255,19 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual((206, data[-16:]), (status, tail))
         self.assertEqual(416, self.raw("GET", f"/jobs/{created['id']}/result", headers={"Range": f"bytes={len(data)}-"})[0])
 
+    def test_the_recent_jobs_are_listed_with_how_long_each_waited_and_how_long_the_node_worked(self):
+        with patch.object(server_api.JobShim, "_generate_image", return_value=self.generated(self.png())):
+            created = json.loads(self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a vine row"}, "idempotency_key": "listed"})[2])
+            self.wait_for_job(created["id"])
+        status, _response, body = self.raw("GET", "/jobs?limit=5")
+        listed = json.loads(body)["jobs"]
+        self.assertEqual(200, status)
+        mine = next(item for item in listed if item["id"] == created["id"])
+        self.assertEqual("succeeded", mine["state"])
+        self.assertGreaterEqual(mine["queue_seconds"], 0.0)  # waited in the queue
+        self.assertGreaterEqual(mine["run_seconds"], 0.0)  # the node worked
+        self.assertIn("execution", mine["result"])
+
     def test_a_retry_with_the_same_key_is_the_same_job(self):
         with patch.object(server_api.JobShim, "_generate_image", return_value=self.generated(self.png())):
             first = json.loads(self.raw("POST", "/jobs", {"kind": "image", "input": {"prompt": "a"}, "idempotency_key": "same"})[2])

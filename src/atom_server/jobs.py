@@ -86,6 +86,9 @@ class Job:
             "id": self.id, "kind": self.kind, "state": self.state, "request_id": self.request_id, "created_at": round(self.created_at, 3),
             "started_at": round(self.started_at, 3) if self.started_at else None, "finished_at": round(self.finished_at, 3) if self.finished_at else None,
             "progress": dict(self.progress), "eta_seconds": self.eta_seconds(),
+            # how long it waited in the queue and how long the work took: the time of the node is `run_seconds`, and `queue_seconds` is what a client that asked several pictures at once waited
+            "queue_seconds": round(self.started_at - self.created_at, 1) if self.started_at else None,
+            "run_seconds": round((self.finished_at or time.time()) - self.started_at, 1) if self.started_at else None,
         }
         if self.error:
             value["error"] = dict(self.error)
@@ -155,6 +158,11 @@ class JobTable:
     def get(self, job_id: str) -> Job | None:
         with self._lock:
             return self._jobs.get(job_id)
+
+    def recent(self, limit: int = 50) -> list[Job]:
+        """The jobs that the table still holds, newest first."""
+        with self._lock:
+            return sorted(self._jobs.values(), key=lambda job: job.created_at, reverse=True)[:max(1, min(limit, 200))]
 
     def active(self) -> list[Job]:
         with self._lock:

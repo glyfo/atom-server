@@ -238,7 +238,12 @@ class AtomHandler(BaseHTTPRequestHandler):
                 report["api_version"] = _config.API_VERSION
                 report["activity"] = self._activity()
                 report["power"] = _power.status()
+                report["gpu"] = _system.gpu_telemetry()
                 self._json(200, report)
+            elif self.path.split("?", 1)[0] == "/jobs":
+                query = self.path.partition("?")[2]
+                limit = next((int(part[6:]) for part in query.split("&") if part.startswith("limit=") and part[6:].isdigit()), 50)
+                self._json(200, {"jobs": [{**job.to_dict(), "result": {"execution": (job.result or {}).get("execution")} if job.result else None} for job in self.server.jobs.recent(limit)]})
             elif self.path == "/ready": self._ready()
             elif self.path == "/v2/health/live": self._json(200, {"live": True})
             elif self.path == "/v2/health/ready": self._ready(standard=True)

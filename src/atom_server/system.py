@@ -95,6 +95,41 @@ def llama_tuning_args(model_profile: dict[str, Any], help_text: str, gpu_enabled
     return args, tuning
 
 
+# The reasons for which the GPU lowers its clock (bits of `clocks_throttle_reasons.active`, from NVML). A laptop GPU that is hot or at its power cap draws a picture slower: this says which.
+THROTTLE_REASONS = {0x1: "gpu_idle", 0x2: "applications_clocks_setting", 0x4: "software_power_cap", 0x8: "hardware_slowdown", 0x20: "software_thermal_slowdown", 0x40: "hardware_thermal_slowdown",
+                    0x80: "hardware_power_brake_slowdown", 0x100: "display_clock_setting"}
+
+
+def throttle_names(mask: int) -> list[str]:
+    """The names of the reasons that a bitmask holds, without `gpu_idle` and `display_clock_setting`, which are not a slowdown of work."""
+    return [name for bit, name in THROTTLE_REASONS.items() if mask & bit and name not in ("gpu_idle", "display_clock_setting")]
+
+
+def gpu_telemetry() -> dict:
+    """Temperature, power and clocks of the GPU now, and why it is slowed down if it is. Empty fields when the driver does not answer (an older driver has another name for the last one)."""
+    empty: dict[str, Any] = {"temperature_c": None, "power_w": None, "sm_clock_mhz": None, "max_sm_clock_mhz": None, "throttle_reasons": None}
+    for reasons in ("clocks_throttle_reasons.active", "clocks_event_reasons.active"):
+        code, output = _config.run_command(["nvidia-smi", f"--query-gpu=temperature.gpu,power.draw,clocks.sm,clocks.max.sm,{reasons}", "--format=csv,noheader,nounits"], timeout=3)
+        if code or not output:
+            continue
+        fields = [item.strip() for item in output.splitlines()[0].split(",")]
+        if len(fields) < 5:
+            continue
+
+        def number(text: str) -> float | None:
+            try:
+                return float(text)
+            except ValueError:
+                return None
+
+        try:
+            mask = int(fields[4], 16) if fields[4].lower().startswith("0x") else int(fields[4])
+        except ValueError:
+            mask = None
+        return {"temperature_c": number(fields[0]), "power_w": number(fields[1]), "sm_clock_mhz": number(fields[2]), "max_sm_clock_mhz": number(fields[3]), "throttle_reasons": throttle_names(mask) if mask is not None else None}
+    return empty
+
+
 def nvidia_info() -> dict:
     now = time.monotonic()
     with _NVIDIA_INFO_LOCK:
@@ -126,6 +161,8 @@ def nvidia_info() -> dict:
                         result["processes"].append({"pid": pid, "name": pieces[1], "memory_used_mb": memory_mb})
             except (IndexError, ValueError):
                 result = {"available": False, "name": None, "memory_total_mb": None, "memory_free_mb": None, "driver_version": None, "utilization_gpu_percent": None, "memory_used_mb": None, "process_query_supported": False, "processes": []}
+        if result.get("available"):
+            result.update(gpu_telemetry())
         _NVIDIA_INFO_CACHE["checked_at"] = now
         _NVIDIA_INFO_CACHE["value"] = result
         return {**result, "processes": [dict(item) for item in result.get("processes", [])]}
@@ -159,6 +196,17 @@ def attribute_gpu_processes(workspace: Path, gpu: dict[str, Any]) -> dict[str, A
     return {**gpu, "processes": processes, "process_attribution": attribution}
 
 
+def _telemetry_summary(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """What the temperature, the clock, the power and the slowdowns were while the work lasted: the answer to "why was this picture slower than the last one"."""
+    temperatures = [item["temperature_c"] for item in samples if isinstance(item.get("temperature_c"), (int, float))]
+    clocks = [item["sm_clock_mhz"] for item in samples if isinstance(item.get("sm_clock_mhz"), (int, float))]
+    powers = [item["power_w"] for item in samples if isinstance(item.get("power_w"), (int, float))]
+    reasons = sorted({reason for item in samples for reason in (item.get("throttle_reasons") or [])})
+    return {"peak_temperature_c": max(temperatures) if temperatures else None, "min_sm_clock_mhz": min(clocks) if clocks else None, "mean_sm_clock_mhz": round(sum(clocks) / len(clocks)) if clocks else None,
+            "max_sm_clock_mhz": next((item["max_sm_clock_mhz"] for item in reversed(samples) if isinstance(item.get("max_sm_clock_mhz"), (int, float))), None),
+            "max_power_w": max(powers) if powers else None, "throttle_reasons_seen": reasons}
+
+
 def summarize_gpu_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
     if not samples:
         return {"available": False, "samples": 0}
@@ -182,6 +230,7 @@ def summarize_gpu_samples(samples: list[dict[str, Any]]) -> dict[str, Any]:
         "samples": len(samples),
         "peak_utilization_gpu_percent": max((item.get("utilization_gpu_percent") or 0) for item in samples),
         "peak_memory_used_mb": max((item.get("memory_used_mb") or 0) for item in samples),
+        **_telemetry_summary(samples),
         "min_memory_free_mb": min((item.get("memory_free_mb") or 0) for item in samples),
         "driver_version": samples[-1].get("driver_version"),
         "process_attribution": samples[-1].get("process_attribution", "not_sampled"),

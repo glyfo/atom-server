@@ -2,6 +2,12 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.5
+
+- The GPU is measured for why it is slow, not only for how busy it is. The samples that the server takes while a picture or a render is made now carry the temperature, the power, the clock of the cores and the reasons for which the GPU lowers its clock (power cap, thermal slowdown), and the summary of a job (`result.execution.gpu`) says the peak temperature, the lowest and the mean clock, the peak power and the slowdowns seen. A laptop GPU took 204 s for a picture that took 155 s the hour before, and nothing said why. `/status` has a `gpu` block with the same fields for now.
+- A job says how long it waited and how long the node worked: `queue_seconds` and `run_seconds` (before, a client that asked several pictures at once could not tell the wait from the work).
+- `GET /jobs?limit=N` lists the jobs that the table still holds, newest first, with those times and the `execution` of each.
+
 ## 0.6.4
 
 - An image request that finds the image runtime (stable-diffusion.cpp) down starts it from what is installed, once (a lock makes the other requests wait for it), and goes on. Before, the runtime was started only by `atom start` on the Windows host: after a suspension or a crash every image failed with `image_runtime_unavailable` until a person went to the node, and `/status` kept `image`, `video`, `text_to_video` and `image_to_video` as `blocked`. If it cannot be started the answer says why.
