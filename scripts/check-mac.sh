@@ -4,15 +4,16 @@
 # Engine and models are the ones Atom Server 0.6.6 pins; every download is checked by its SHA-256.
 #   bash check-mac.sh          full check (downloads about 6.6 GB, then draws two pictures)
 #   bash check-mac.sh --quick  only the machine and what is already installed, no download
-#   bash check-mac.sh --benchmark  full check plus a balanced image, with a capacity recommendation
+#   bash check-mac.sh --benchmark  compare engine flags, VAE tiling and 8/12-step balanced profiles (about 30 min)
+#   bash check-mac.sh --full-benchmark  benchmark plus the 28-step production reference (about 90 min)
 set -u
-W="$HOME/atom-mac-check"; mkdir -p "$W/models" "$W/engine" "$W/out"; R="$W/report.txt"; B="$W/benchmark.tsv"; : > "$R"; printf 'profile\tresolution\tsteps\tseconds\n' > "$B"
+W="$HOME/atom-mac-check"; mkdir -p "$W/models" "$W/engine" "$W/out"; R="$W/report.txt"; B="$W/benchmark.tsv"; : > "$R"; printf 'profile\tresolution\tsteps\tattention\tvae_tiling\ttotal_seconds\tsampling_seconds\tdecode_seconds\tpeak_memory_gb\tstatus\n' > "$B"
 say() { echo "$*" | tee -a "$R"; }
 stop() { say "STOP: $*"; say "Report: $R"; exit 1; }
 
 case "${1:-}" in
-  ""|--quick|--benchmark) ;;
-  *) stop "usage: bash check-mac.sh [--quick|--benchmark]" ;;
+  ""|--quick|--benchmark|--full-benchmark) ;;
+  *) stop "usage: bash check-mac.sh [--quick|--benchmark|--full-benchmark]" ;;
 esac
 
 inventory() {  # what is already on this Mac; it only reads
@@ -72,33 +73,64 @@ chmod +x "$SD"; "$SD" --help >"$W/out/help.txt" 2>&1 || { tail -3 "$W/out/help.t
 say "engine: runs"
 
 PROMPT="Editorial photograph for an American business magazine, a Black American woman in her forties at a wooden desk, chin on her fist, waiting, soft window light, shallow depth of field, rich contrast, no text."
-draw() { # width height steps name profile
-  say "== Picture $1x$2, $3 steps ($5)"
+draw() { # width height steps name profile attention tiling required
+  say "== Picture $1x$2, $3 steps ($5; attention=$6; vae_tiling=$7)"
   start=$(date +%s)
-  DYLD_LIBRARY_PATH="$(dirname "$SD")" /usr/bin/time -l "$SD" --diffusion-model "$W/models/diffusion.gguf" --llm "$W/models/llm.gguf" --vae "$W/models/ae.safetensors" \
-    --cfg-scale 1.0 --diffusion-fa --vae-tiling -W "$1" -H "$2" --steps "$3" --seed 7 -p "$PROMPT" -o "$W/out/$4.png" >"$W/out/$4.log" 2>&1
+  args=(--diffusion-model "$W/models/diffusion.gguf" --llm "$W/models/llm.gguf" --vae "$W/models/ae.safetensors" --cfg-scale 1.0 -W "$1" -H "$2" --steps "$3" --seed 7 -p "$PROMPT" -o "$W/out/$4.png")
+  if [ "$6" = legacy ]; then args+=(--diffusion-fa); else args+=(--flash-attn off,diffusion=on); fi
+  [ "$7" = on ] && args+=(--vae-tiling)
+  DYLD_LIBRARY_PATH="$(dirname "$SD")" /usr/bin/time -l "$SD" "${args[@]}" >"$W/out/$4.log" 2>&1
   code=$?; took=$(( $(date +%s) - start ))
   if [ $code = 0 ] && [ -s "$W/out/$4.png" ]; then
-    say "ok in $took s; peak memory $(awk '/maximum resident set size/{printf "%.1f GB", $1/1073741824}' "$W/out/$4.log")"
-    printf '%s\t%sx%s\t%s\t%s\n' "$5" "$1" "$2" "$3" "$took" >> "$B"
-  else tail -8 "$W/out/$4.log" | tee -a "$R"; stop "the picture was not drawn (exit $code)"; fi
+    sampling=$(sed -n 's/.*sampling completed, taking \([0-9.]*\)s.*/\1/p' "$W/out/$4.log" | tail -1)
+    decode=$(sed -n 's/.*vae decode graph completed, taking \([0-9.]*\)s.*/\1/p' "$W/out/$4.log" | tail -1)
+    peak=$(awk '/maximum resident set size/{printf "%.2f", $1/1073741824}' "$W/out/$4.log")
+    say "ok in $took s; sampling ${sampling:-unknown}s; decode ${decode:-unknown}s; peak memory ${peak:-unknown} GB"
+    printf '%s\t%sx%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$5" "$1" "$2" "$3" "$6" "$7" "$took" "${sampling:-}" "${decode:-}" "${peak:-}" ok >> "$B"
+  else
+    tail -8 "$W/out/$4.log" | tee -a "$R"
+    printf '%s\t%sx%s\t%s\t%s\t%s\t%s\t\t\tfailed\n' "$5" "$1" "$2" "$3" "$6" "$7" "$took" >> "$B"
+    [ "$8" = optional ] || stop "the picture was not drawn (exit $code)"
+    say "optional comparison failed; continuing with the remaining tests"
+  fi
 }
-draw 768 1152 8 small draft
-[ "${1:-}" = "--benchmark" ] && draw 1024 1536 12 balanced balanced
-draw 1280 1920 28 production production
+if [ "${1:-}" = "--benchmark" ] || [ "${1:-}" = "--full-benchmark" ]; then
+  draw 768 1152 8 attention-legacy attention-legacy legacy on required
+  draw 768 1152 8 attention-current attention-current current on required
+  draw 768 1152 8 vae-untiled vae-untiled current off optional
+  draw 1024 1536 8 balanced-8 balanced-8 current on required
+  draw 1024 1536 12 balanced-12 balanced-12 current on required
+  [ "${1:-}" = "--full-benchmark" ] && draw 1280 1920 28 production production current on required
+else
+  draw 768 1152 8 small draft current on required
+  draw 1280 1920 28 production production current on required
+fi
 say "== Result"
 say "The image engine works on this Mac. Pictures: $W/out (look at them: a picture can be drawn and still be wrong)."
 say "== Capacity"
-while IFS="$(printf '\t')" read -r profile resolution steps seconds; do
+while IFS="$(printf '\t')" read -r profile resolution steps attention tiling seconds sampling decode peak status; do
   [ "$profile" = profile ] && continue
-  per_hour=$(awk -v seconds="$seconds" 'BEGIN { printf "%.1f", 3600 / seconds }')
-  say "  $profile: $resolution, $steps steps, ${seconds}s, about $per_hour images/hour (one at a time)"
+  if [ "$status" = ok ]; then
+    per_hour=$(awk -v seconds="$seconds" 'BEGIN { printf "%.1f", 3600 / seconds }')
+    say "  $profile: $resolution, $steps steps, ${seconds}s total (${sampling:-?}s sampling, ${decode:-?}s decode), ${peak:-?} GB, about $per_hour images/hour"
+  else
+    say "  $profile: failed after ${seconds}s (see $W/out/$profile.log)"
+  fi
 done < "$B"
-production_seconds=$(awk -F '\t' '$1 == "production" { print $4 }' "$B")
-if [ "$production_seconds" -gt 1800 ]; then
-  say "Recommendation: use this Mac for drafts, overnight work and failover; keep 28-step production on the NVIDIA node. Run --benchmark to measure the balanced 1024x1536, 12-step profile."
+if [ "${1:-}" = "--benchmark" ] || [ "${1:-}" = "--full-benchmark" ]; then
+  say "== How to decide"
+  say "  attention: compare attention-legacy with attention-current. Keep current only when it is at least as fast and the pictures are equally good."
+  say "  VAE: vae-untiled is optional. Use it only if it completed, did not swap and materially reduced decode time."
+  say "  steps: compare balanced-8 and balanced-12 side by side. Prefer 8 unless 12 fixes a visible defect."
+  say "  model: this benchmark holds the pinned Z-Image Turbo Q4 model constant. It cannot claim another model is faster or better without a separately pinned, licensed model and a like-for-like test."
+  say "  node role: do not run parallel image jobs on this 24 GB Mac; compare the selected profile with the NVIDIA node before assigning production traffic."
 else
-  say "Recommendation: this Mac can take production work when the NVIDIA node is busy; run --benchmark before choosing its default profile."
+  production_seconds=$(awk -F '\t' '$1 == "production" { print $6 }' "$B")
+  if [ "$production_seconds" -gt 1800 ]; then
+    say "Recommendation: use this Mac for drafts, overnight work and failover; run --benchmark before choosing an everyday profile."
+  else
+    say "Recommendation: run --benchmark before choosing an everyday profile."
+  fi
 fi
 say "Benchmark data: $B"
 say "Send back: $R, $B and production.png"
