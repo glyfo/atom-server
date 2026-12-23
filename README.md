@@ -63,6 +63,21 @@ It installs the latest release and starts the server, which prints the IP of the
 
 The installer downloads one release asset, `atom-server-<version>.zip`, and refuses it when it does not match the published `.sha256`. It keeps the node's identity, host and port when it updates an existing install, and it needs Python 3.10 or later.
 
+## Check a Mac (Apple Silicon)
+
+Atom Server does not support macOS as a production node yet. To check whether an Apple Silicon Mac has the hardware and the local software needed for a future node, copy and paste this command in Terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/glyfo/atom-server/macos/scripts/check-mac.sh | bash -s -- --quick
+```
+
+The quick check only inspects the Mac and writes a report at `~/atom-mac-check/report.txt`; it installs nothing and sends nothing. To also download the pinned image engine and models (about 6.6 GB) and generate two test images, download the script first so you can inspect it, then run it:
+
+```bash
+curl -fLO https://raw.githubusercontent.com/glyfo/atom-server/macos/scripts/check-mac.sh
+bash check-mac.sh
+```
+
 ## Compatibility
 
 | Atom Server | `api_version` | Atom client |
