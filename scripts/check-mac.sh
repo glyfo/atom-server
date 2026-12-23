@@ -4,10 +4,16 @@
 # Engine and models are the ones Atom Server 0.6.6 pins; every download is checked by its SHA-256.
 #   bash check-mac.sh          full check (downloads about 6.6 GB, then draws two pictures)
 #   bash check-mac.sh --quick  only the machine and what is already installed, no download
+#   bash check-mac.sh --benchmark  full check plus a balanced image, with a capacity recommendation
 set -u
-W="$HOME/atom-mac-check"; mkdir -p "$W/models" "$W/engine" "$W/out"; R="$W/report.txt"; : > "$R"
+W="$HOME/atom-mac-check"; mkdir -p "$W/models" "$W/engine" "$W/out"; R="$W/report.txt"; B="$W/benchmark.tsv"; : > "$R"; printf 'profile\tresolution\tsteps\tseconds\n' > "$B"
 say() { echo "$*" | tee -a "$R"; }
 stop() { say "STOP: $*"; say "Report: $R"; exit 1; }
+
+case "${1:-}" in
+  ""|--quick|--benchmark) ;;
+  *) stop "usage: bash check-mac.sh [--quick|--benchmark]" ;;
+esac
 
 inventory() {  # what is already on this Mac; it only reads
   say "== Software already installed"
@@ -66,18 +72,33 @@ chmod +x "$SD"; "$SD" --help >"$W/out/help.txt" 2>&1 || { tail -3 "$W/out/help.t
 say "engine: runs"
 
 PROMPT="Editorial photograph for an American business magazine, a Black American woman in her forties at a wooden desk, chin on her fist, waiting, soft window light, shallow depth of field, rich contrast, no text."
-draw() { # width height steps name
-  say "== Picture $1x$2, $3 steps"
+draw() { # width height steps name profile
+  say "== Picture $1x$2, $3 steps ($5)"
   start=$(date +%s)
   DYLD_LIBRARY_PATH="$(dirname "$SD")" /usr/bin/time -l "$SD" --diffusion-model "$W/models/diffusion.gguf" --llm "$W/models/llm.gguf" --vae "$W/models/ae.safetensors" \
     --cfg-scale 1.0 --diffusion-fa --vae-tiling -W "$1" -H "$2" --steps "$3" --seed 7 -p "$PROMPT" -o "$W/out/$4.png" >"$W/out/$4.log" 2>&1
   code=$?; took=$(( $(date +%s) - start ))
   if [ $code = 0 ] && [ -s "$W/out/$4.png" ]; then
     say "ok in $took s; peak memory $(awk '/maximum resident set size/{printf "%.1f GB", $1/1073741824}' "$W/out/$4.log")"
+    printf '%s\t%sx%s\t%s\t%s\n' "$5" "$1" "$2" "$3" "$took" >> "$B"
   else tail -8 "$W/out/$4.log" | tee -a "$R"; stop "the picture was not drawn (exit $code)"; fi
 }
-draw 768 1152 8 small
-draw 1280 1920 28 production
+draw 768 1152 8 small draft
+[ "${1:-}" = "--benchmark" ] && draw 1024 1536 12 balanced balanced
+draw 1280 1920 28 production production
 say "== Result"
 say "The image engine works on this Mac. Pictures: $W/out (look at them: a picture can be drawn and still be wrong)."
-say "Send back: $R and production.png"
+say "== Capacity"
+while IFS="$(printf '\t')" read -r profile resolution steps seconds; do
+  [ "$profile" = profile ] && continue
+  per_hour=$(awk -v seconds="$seconds" 'BEGIN { printf "%.1f", 3600 / seconds }')
+  say "  $profile: $resolution, $steps steps, ${seconds}s, about $per_hour images/hour (one at a time)"
+done < "$B"
+production_seconds=$(awk -F '\t' '$1 == "production" { print $4 }' "$B")
+if [ "$production_seconds" -gt 1800 ]; then
+  say "Recommendation: use this Mac for drafts, overnight work and failover; keep 28-step production on the NVIDIA node. Run --benchmark to measure the balanced 1024x1536, 12-step profile."
+else
+  say "Recommendation: this Mac can take production work when the NVIDIA node is busy; run --benchmark before choosing its default profile."
+fi
+say "Benchmark data: $B"
+say "Send back: $R, $B and production.png"
