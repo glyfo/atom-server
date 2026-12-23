@@ -68,10 +68,16 @@ The installer downloads one release asset, `atom-server-<version>.zip`, and refu
 Atom Server does not support macOS as a production node yet. To check whether an Apple Silicon Mac has the hardware and the local software needed for a future node, copy and paste this command in Terminal:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/glyfo/atom-server/macos/scripts/check-mac.sh | bash -s -- --quick
+curl -fsSL https://raw.githubusercontent.com/glyfo/atom-server/main/scripts/check-mac.sh | bash -s -- --quick
 ```
 
-The quick check only inspects the Mac and writes a report at `~/atom-mac-check/report.txt`; it installs nothing and sends nothing. The complete image-generation test is intentionally not included in this one-line command: it downloads about 6.6 GB and should be run only after reviewing the script. After downloading it, `bash check-mac.sh --benchmark` compares the image engine's attention mode, VAE tiling, and 8- versus 12-step balanced profiles; it does not change Mac settings.
+The quick check only inspects the Mac and writes a report at `~/atom-mac-check/report.txt`; it installs nothing and sends nothing. The complete image-generation test is intentionally not included in this one-line command: it downloads about 6.6 GB and should be run only after reviewing the script. To run the performance diagnostic, copy and paste:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/glyfo/atom-server/main/scripts/check-mac.sh | bash -s -- --benchmark
+```
+
+It compares the image engine's attention mode, VAE tiling, and 8- versus 12-step balanced profiles; it does not change Mac settings.
 
 ## Compatibility
 
