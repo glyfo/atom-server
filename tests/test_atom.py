@@ -966,6 +966,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("verifies the renderer with a WebGL probe", installer)
         self.assertIn("PRODUCER_HEADLESS_SHELL_PATH=$hyperframesHeadlessShell", installer)
         self.assertIn("GpuPreference=2;", installer)
+        self.assertIn("premium-effects", installer)
         for package in ("@hyperframes/producer", "@hyperframes/engine", "hyperframes"):
             self.assertEqual(hyperframes_package["dependencies"][package], hyperframes_config["version"])
             self.assertEqual(hyperframes_lock["packages"][""]["dependencies"][package], hyperframes_config["version"])

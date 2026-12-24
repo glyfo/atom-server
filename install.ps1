@@ -205,6 +205,11 @@ foreach ($file in @("package.json", "package-lock.json", "server.mjs")) {
     Copy-Item -Force (Join-Path $releaseRoot "hyperframes\$file") $temporary
     Move-Item -Force $temporary $destination
 }
+$premiumEffectsSource = Join-Path $releaseRoot "hyperframes\premium-effects"
+if (-not (Test-Path $premiumEffectsSource)) { throw "The Atom Server release is missing the premium HyperFrames effects library." }
+$premiumEffectsDestination = Join-Path $hyperframesRoot "premium-effects"
+if (Test-Path $premiumEffectsDestination) { Remove-Item -Recurse -Force $premiumEffectsDestination }
+Copy-Item -Recurse -Force $premiumEffectsSource $premiumEffectsDestination
 $env:PATH = "$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);$env:PATH"
 $npmLog = Join-Path $workspace "logs\hyperframes-install.log"
 $installedLock = Join-Path $hyperframesRoot ".atom-installed-lock.sha256"
