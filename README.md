@@ -31,6 +31,12 @@ Every call except pairing needs the token that `atom pair` issues.
 
 > **Note:** video generation with the Wan models (`/video`) is experimental and is not validated for production.
 
+## Premium-video render foundation
+
+Atom keeps the verified HyperFrames Producer, engine and CLI pin at `0.10.15` for this release. Before a provider becomes ready, Atom verifies that all three installed packages match that pin; `/status.services.hyperframes` and `GET /skills` then expose the runtime report that was actually started. A later HyperFrames version change is deliberately a separate RTX canary, not part of the effects foundation.
+
+The renderer remains one Atom-managed service: it listens only on loopback with a per-process bearer token, serializes renders, bounds worker requests in Atom, restricts render-page networking, and confirms hardware WebGL before it exposes `remote.gpu`. For production compositions, request `provider: "remote.gpu"` with `capture: "screenshot"`; this is the verified route for the current NVIDIA node. This update prepares the runtime for a future local effects library; it does not add effects or change existing productions.
+
 ## Keeping the node awake
 
 While it runs, the server asks Windows not to suspend the node (`/status` shows `power.keep_awake`). It does not stop a suspend that a person asks for with the lid or the power button; for a laptop that must serve with the lid closed, set the power plan: `powercfg /change standby-timeout-ac 0` and the lid action to "Do nothing".
@@ -62,6 +68,8 @@ irm https://raw.githubusercontent.com/glyfo/atom-server/main/install.ps1 | iex
 It installs the latest release and starts the server, which prints the IP of the node and a one-time pairing code. On the Mac: `atom connect --host <ip> --pair-code <code>`. To install a given release, or not to start the server: save the script and run it with `-Version v0.5.0` or `-NoStart`.
 
 The installer downloads one release asset, `atom-server-<version>.zip`, and refuses it when it does not match the published `.sha256`. It keeps the node's identity, host and port when it updates an existing install, and it needs Python 3.10 or later.
+
+The installer installs the exact `package-lock.json` and does not edit files inside `node_modules`. Windows' per-executable GPU preference and Atom's runtime WebGL probe remain the source of truth for GPU selection.
 
 ## Check a Mac (Apple Silicon)
 

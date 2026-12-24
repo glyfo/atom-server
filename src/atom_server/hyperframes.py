@@ -33,6 +33,7 @@ MAX_RENDER_WORKERS = 8  # browser pages that may capture at once: more than the 
 MAX_RENDER_MS = 4 * 60 * 60 * 1000
 START_TIMEOUT_SECONDS = 30
 SERVICE_PORTS = {"cpu": 9187, "gpu": 9189}
+RUNTIME_PACKAGES = ("@hyperframes/producer", "@hyperframes/engine", "hyperframes")
 
 
 def _clear_directory(path: Path) -> None:
@@ -58,6 +59,25 @@ class HyperFramesServiceError(ValueError):
         super().__init__(message)
         self.code = code
         self.status = status
+
+
+def _configured_hyperframes_version(config: dict[str, Any]) -> str:
+    value = config.get("hyperframes", {}).get("version") if isinstance(config.get("hyperframes"), dict) else None
+    return value.strip() if isinstance(value, str) and value.strip() else "unknown"
+
+
+def _installed_hyperframes_packages(workspace: Path) -> dict[str, str | None]:
+    root = workspace / "hyperframes" / "node_modules"
+    installed: dict[str, str | None] = {}
+    for package in RUNTIME_PACKAGES:
+        try:
+            manifest = json.loads((root.joinpath(*package.split("/")) / "package.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            installed[package] = None
+            continue
+        version = manifest.get("version") if isinstance(manifest, dict) else None
+        installed[package] = version if isinstance(version, str) and version else None
+    return installed
 
 
 def _http_json(url: str, *, token: str | None = None, body: dict[str, Any] | None = None, timeout: float = 30, request_id: str | None = None) -> tuple[int, dict[str, Any]]:
@@ -306,6 +326,7 @@ def stop_hyperframes_processes(workspace: Path) -> tuple[bool, str | None]:
         base = temp_root / provider
         _clear_directory(base / "projects")
         _clear_directory(base / "renders")
+        (base / "runtime-report.json").unlink(missing_ok=True)
     (temp_root / "gpu-probe.json").unlink(missing_ok=True)
     return True, None
 
@@ -417,6 +438,30 @@ class HyperFramesServiceManager:
     def _base(self, provider: str) -> str:
         return f"http://127.0.0.1:{SERVICE_PORTS[provider]}"
 
+    def _runtime_version(self) -> str:
+        return _configured_hyperframes_version(self.config)
+
+    def _runtime_report(self, provider: str) -> dict[str, Any] | None:
+        path = self.roots[provider][0].parent / "runtime-report.json"
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        return report if isinstance(report, dict) and report.get("schema") == "atom.hyperframes-runtime/v1" else None
+
+    def _runtime_install_error(self) -> str | None:
+        expected = self._runtime_version()
+        if expected == "unknown":
+            return "Atom has no valid HyperFrames version pin in atom.json. Run the Atom installer again."
+        packages = _installed_hyperframes_packages(self.workspace)
+        missing = [name for name, version in packages.items() if version is None]
+        if missing:
+            return "Remote HyperFrames runtime is incomplete: missing " + ", ".join(missing) + ". Run the Atom installer again."
+        mismatched = [f"{name}={version}" for name, version in packages.items() if version != expected]
+        if mismatched:
+            return f"Remote HyperFrames runtime version mismatch: expected {expected}; found " + ", ".join(mismatched) + ". Run the Atom installer again."
+        return None
+
     def _gpu_probe(self) -> dict[str, Any] | None:
         report_path = self.roots["gpu"][0].parent / "gpu-probe.json"
         try:
@@ -427,6 +472,9 @@ class HyperFramesServiceManager:
 
     def _start(self, provider: str) -> dict[str, Any]:
         with self.lock:
+            runtime_error = self._runtime_install_error()
+            if runtime_error:
+                raise HyperFramesServiceError(runtime_error, "hyperframes_service_unavailable", 503)
             current = self.services.get(provider)
             if current and current["process"].poll() is None:
                 try:
@@ -439,12 +487,10 @@ class HyperFramesServiceManager:
                     if error.code == "gpu_webgl_unavailable":
                         raise
             node, script = self._node(), self._producer_script()
-            producer_module = self.workspace / "hyperframes" / "node_modules" / "@hyperframes" / "producer" / "package.json"
             ffmpeg = _ffmpeg_features()
-            if not node or not script.is_file() or not producer_module.is_file() or not ffmpeg["available"]:
+            if not node or not script.is_file() or not ffmpeg["available"]:
                 missing = []
                 if not node: missing.append("Node.js 22.20.0")
-                if not producer_module.is_file(): missing.append("HyperFrames Producer 0.10.15")
                 if not ffmpeg["available"]: missing.append("FFmpeg and FFprobe")
                 if not script.is_file(): missing.append("Atom HyperFrames service entrypoint")
                 raise HyperFramesServiceError("Remote HyperFrames service is not installed: " + ", ".join(missing), "hyperframes_service_unavailable", 503)
@@ -462,6 +508,8 @@ class HyperFramesServiceManager:
                 "ATOM_HYPERFRAMES_RENDERS_DIR": str(renders),
                 "ATOM_HYPERFRAMES_AUTH_TOKEN": token,
                 "ATOM_HYPERFRAMES_GPU_REPORT": str(projects.parent / "gpu-probe.json"),
+                "ATOM_HYPERFRAMES_RUNTIME_REPORT": str(projects.parent / "runtime-report.json"),
+                "ATOM_HYPERFRAMES_VERSION": self._runtime_version(),
                 "PRODUCER_AUTH_TOKEN": token,
                 "PRODUCER_HOST": "127.0.0.1",
                 "PRODUCER_PORT": str(port),
@@ -506,13 +554,20 @@ class HyperFramesServiceManager:
             raise HyperFramesServiceError(f"HyperFrames {provider} service did not become healthy; inspect logs/{log_path.name}", "hyperframes_service_start_failed", 503)
 
     def status(self, gpu_status: dict[str, Any] | None = None) -> dict[str, Any]:
-        result: dict[str, Any] = {"engine": "hyperframes", "version": "0.10.15", "providers": {}, "ffmpeg": _ffmpeg_features()}
+        result: dict[str, Any] = {"engine": "hyperframes", "version": self._runtime_version(), "providers": {}, "ffmpeg": _ffmpeg_features()}
         for provider in ("cpu", "gpu"):
             try:
                 self._start(provider)
                 gpu_probe = self._gpu_probe() if provider == "gpu" else None
                 encoder = _select_video_encoder(provider, result["ffmpeg"])
-                result["providers"][f"remote.{provider}"] = {"status": "ready", "service": "running", "browser_gpu": "hardware" if provider == "gpu" else "software", "browser_renderer": gpu_probe.get("renderer") if gpu_probe else None, "video_encoder": encoder["encoder"], "gpu_encoding": encoder["gpu_encoding"]}
+                runtime = self._runtime_report(provider)
+                result["providers"][f"remote.{provider}"] = {
+                    "status": "ready", "service": "running",
+                    "browser_gpu": "hardware" if provider == "gpu" else "software",
+                    "browser_renderer": gpu_probe.get("renderer") if gpu_probe else None,
+                    "video_encoder": encoder["encoder"], "gpu_encoding": encoder["gpu_encoding"],
+                    "runtime": runtime or {"expected_version": self._runtime_version(), "status": "not_reported"},
+                }
             except HyperFramesServiceError as error:
                 current = self.services.get(provider)
                 is_running = bool(current and current["process"].poll() is None)
@@ -524,14 +579,14 @@ class HyperFramesServiceManager:
         if provider not in {"remote.cpu", "remote.gpu"}:
             raise HyperFramesServiceError("provider must be remote.cpu or remote.gpu", "provider_invalid")
         mode = provider.split(".", 1)[1]
-        gpu_probe = self._gpu_probe() if mode == "gpu" else None
-        if mode == "gpu" and not gpu_probe:
-            raise HyperFramesServiceError("HyperFrames Chromium has not confirmed hardware WebGL; remote.gpu cannot run.", "gpu_webgl_unavailable", 503)
         ffmpeg = _ffmpeg_features()
         if not ffmpeg["available"]:
             raise HyperFramesServiceError("The remote HyperFrames service requires FFmpeg and FFprobe on the server.", "ffmpeg_unavailable", 503)
         encoder = _select_video_encoder(mode, ffmpeg, request.get("gpu_encode"))
         handle = self._start(mode)
+        gpu_probe = self._gpu_probe() if mode == "gpu" else None
+        if mode == "gpu" and not gpu_probe:
+            raise HyperFramesServiceError("HyperFrames Chromium has not confirmed hardware WebGL; remote.gpu cannot run.", "gpu_webgl_unavailable", 503)
         projects_root, renders_root = self.roots[mode]
         project, project_hash = _extract_project(request.get("project_zip_b64"), projects_root)
         output_path = renders_root / f"atom-{uuid.uuid4().hex}.mp4"
@@ -595,7 +650,7 @@ class HyperFramesServiceManager:
                 "video_encoder": encoder["encoder"],
                 "gpu_encoding": use_gpu_encoder,
                 "render_elapsed_ms": round((time.monotonic() - started) * 1000),
-                "hyperframes_version": "0.10.15",
+                "hyperframes_version": (self._runtime_report(mode) or {}).get("packages", {}).get("@hyperframes/producer", self._runtime_version()),
                 "request_id": request_id,
             }
             return {
@@ -639,3 +694,4 @@ class HyperFramesServiceManager:
             for projects, renders in self.roots.values():
                 for root in (projects, renders):
                     _clear_directory(root)
+                (projects.parent / "runtime-report.json").unlink(missing_ok=True)

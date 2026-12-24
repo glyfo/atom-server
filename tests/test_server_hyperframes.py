@@ -7,10 +7,56 @@ from unittest.mock import patch
 
 from atom_server import hyperframes as server_hyperframes
 from atom_server import processes as server_processes
-from atom_server.hyperframes import HyperFramesServiceError, HyperFramesServiceManager, _producer_render_body, _select_video_encoder
+from atom_server.hyperframes import HyperFramesServiceError, HyperFramesServiceManager, _installed_hyperframes_packages, _producer_render_body, _select_video_encoder
 
 
 class HyperFramesEncoderSelectionTest(unittest.TestCase):
+    def test_runtime_pin_requires_all_direct_runtime_packages(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            root = workspace / "hyperframes" / "node_modules"
+            for package in server_hyperframes.RUNTIME_PACKAGES:
+                manifest = root.joinpath(*package.split("/")) / "package.json"
+                manifest.parent.mkdir(parents=True, exist_ok=True)
+                manifest.write_text(json.dumps({"version": "0.10.15"}))
+            manager = HyperFramesServiceManager(workspace, {"hyperframes": {"version": "0.10.15"}})
+            self.assertEqual(
+                _installed_hyperframes_packages(workspace),
+                {"@hyperframes/producer": "0.10.15", "@hyperframes/engine": "0.10.15", "hyperframes": "0.10.15"},
+            )
+            self.assertIsNone(manager._runtime_install_error())
+
+    def test_runtime_pin_rejects_a_mixed_hyperframes_install(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            root = workspace / "hyperframes" / "node_modules"
+            versions = {"@hyperframes/producer": "0.10.15", "@hyperframes/engine": "0.10.14", "hyperframes": "0.10.15"}
+            for package, version in versions.items():
+                manifest = root.joinpath(*package.split("/")) / "package.json"
+                manifest.parent.mkdir(parents=True, exist_ok=True)
+                manifest.write_text(json.dumps({"version": version}))
+            manager = HyperFramesServiceManager(workspace, {"hyperframes": {"version": "0.10.15"}})
+            error = manager._runtime_install_error()
+            self.assertIn("expected 0.10.15", error or "")
+            self.assertIn("@hyperframes/engine=0.10.14", error or "")
+
+    def test_status_exposes_the_runtime_attestation_from_each_provider(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = HyperFramesServiceManager(Path(temporary), {"hyperframes": {"version": "0.10.15"}})
+            for provider in ("cpu", "gpu"):
+                report = {
+                    "schema": "atom.hyperframes-runtime/v1",
+                    "expected_version": "0.10.15",
+                    "packages": {"@hyperframes/producer": "0.10.15"},
+                }
+                (manager.roots[provider][0].parent / "runtime-report.json").write_text(json.dumps(report))
+            ffmpeg = {"available": True, "h264_software": True, "nvenc": True}
+            with patch.object(manager, "_start", return_value={}), patch.object(manager, "_gpu_probe", return_value={"status": "hardware", "renderer": "NVIDIA RTX"}), patch.object(server_hyperframes, "_ffmpeg_features", return_value=ffmpeg):
+                status = manager.status()
+            self.assertEqual(status["version"], "0.10.15")
+            self.assertEqual(status["providers"]["remote.cpu"]["runtime"]["expected_version"], "0.10.15")
+            self.assertEqual(status["providers"]["remote.gpu"]["runtime"]["packages"]["@hyperframes/producer"], "0.10.15")
+
     def test_production_mp4_transfer_limit_is_256_mib(self):
         self.assertEqual(server_hyperframes.MAX_OUTPUT_BYTES, 256 * 1024 * 1024)
 

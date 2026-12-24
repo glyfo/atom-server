@@ -1,7 +1,7 @@
 #!/bin/bash
 # check-mac.sh: can this Mac be an Atom Server node? Run it ON the iMac (Apple Silicon).
 # It uses only ~/atom-mac-check (about 7 GB). No sudo, nothing is installed, nothing is sent anywhere.
-# Engine and models are the ones Atom Server 0.6.6 pins; every download is checked by its SHA-256.
+# Engine and models are the ones Atom Server 0.6.7 pins; every download is checked by its SHA-256.
 #   bash check-mac.sh          full check (downloads about 6.6 GB, then draws two pictures)
 #   bash check-mac.sh --quick  only the machine and what is already installed, no download
 #   bash check-mac.sh --benchmark  compare engine flags, VAE tiling and 8/12-step balanced profiles (about 30 min)

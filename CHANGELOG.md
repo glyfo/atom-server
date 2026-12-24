@@ -2,6 +2,12 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.7
+
+- Atom now treats the verified `0.10.15` HyperFrames Producer, engine and CLI as one exact runtime: it verifies all three installed package versions against `atom.json` before exposing a render provider, and records the Node, package, browser and security-policy evidence for each running provider in `/status.services.hyperframes` and `GET /skills`. A HyperFrames upgrade remains a separate RTX canary.
+- A first `remote.gpu` render now starts and verifies its provider itself instead of requiring an earlier status probe to create the GPU report.
+- The Windows installer no longer patches HyperFrames' private `node_modules` source. It keeps the upstream lockfile byte-for-byte, applies Windows' per-executable high-performance GPU preference, and lets Atom's hardware WebGL probe verify the real renderer.
+
 ## 0.6.6
 
 - A render may ask for more than one worker and for another way of capturing: `workers` (1 up to the processors of the node, at most 8) and `capture` (`screenshot`, the way that works on this node, or `fast`, which leaves the choice to the Producer and failed at frame 0 on this GPU node with HyperFrames 0.10.15). The server sent `workers: 1` always, and a render of 1,050 frames took about 100 s with one browser page capturing at about 10 frames a second while the GPU was almost idle (51 to 56 C, 18 W). The `execution` of a render says the `workers`, the `capture` and the `cpu_count` that it used, and `/system` says `cpu_count`. Nothing changes for a client that does not ask.

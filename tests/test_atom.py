@@ -940,6 +940,9 @@ class AtomTestCase(unittest.TestCase):
     def test_the_installer_downloads_one_release_asset_and_checks_its_checksum(self):
         root = Path(__file__).resolve().parents[1]
         installer = (root / "install.ps1").read_text()
+        hyperframes_package = json.loads((root / "hyperframes" / "package.json").read_text())
+        hyperframes_lock = json.loads((root / "hyperframes" / "package-lock.json").read_text())
+        hyperframes_config = json.loads((root / "src" / "atom_server" / "atom.json").read_text())["hyperframes"]
         self.assertIn('"User"', installer)
         self.assertIn("https://github.com/glyfo/atom-server/releases/download", installer)
         self.assertIn('[string]$Version = "latest"', installer)
@@ -958,6 +961,12 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn('Join-Path $releaseRoot "atom_server"', installer)
         self.assertIn("-m atom_server", installer)
         self.assertIn("PYTHONPATH=$workspace;", installer)
+        self.assertNotIn("browserManagerSource", installer)
+        self.assertNotIn("force_high_performance_gpu", installer)
+        self.assertIn("verifies the renderer with a WebGL probe", installer)
+        for package in ("@hyperframes/producer", "@hyperframes/engine", "hyperframes"):
+            self.assertEqual(hyperframes_package["dependencies"][package], hyperframes_config["version"])
+            self.assertEqual(hyperframes_lock["packages"][""]["dependencies"][package], hyperframes_config["version"])
         for name in ("__init__.py", "__main__.py", "atom.json"):
             self.assertTrue((root / "src" / "atom_server" / name).is_file(), name)
         for name in ("package.json", "package-lock.json", "server.mjs"):
