@@ -265,8 +265,8 @@ function Set-AtomHighPerformanceGpuPreference {
 }
 
 $hyperframesBrowsers = Set-AtomHighPerformanceGpuPreference -BrowserRoots @($hyperframesCache)
-$hyperframesHeadlessShell = @($hyperframesBrowsers | Where-Object { $_ -match "(chrome-headless-shell|headless_shell)\\.exe$" } | Select-Object -First 1)[0]
-if (-not $hyperframesHeadlessShell) { throw "Could not identify the HyperFrames chrome-headless-shell.exe after configuring its RTX preference." }
+$hyperframesHeadlessShell = @($hyperframesBrowsers | Where-Object { $_ -match "(chrome-headless-shell|headless_shell|chrome)\\.exe$" } | Select-Object -First 1)[0]
+if (-not $hyperframesHeadlessShell) { throw "Could not identify the HyperFrames Chromium executable after configuring its RTX preference." }
 
 # Also repairs a partial install where the isolated Python runtime exists but Chromium
 # was removed. Playwright resolves the exact Chromium revision pinned by its package.
