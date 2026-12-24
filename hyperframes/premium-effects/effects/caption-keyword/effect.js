@@ -1,0 +1,1 @@
+export function attach({root,timeline,start,duration}){const els=root.querySelectorAll('[data-premium="keyword"]');timeline.fromTo(els,{backgroundSize:'0% 100%'},{backgroundSize:'100% 100%',stagger:.06,duration:Math.min(.3,duration),ease:'none'},start)}

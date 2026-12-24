@@ -245,20 +245,23 @@ function Set-AtomHighPerformanceGpuPreference {
     $preferenceKey = "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences"
     New-Item -Path $preferenceKey -Force | Out-Null
     $browserNames = @("chrome-headless-shell.exe", "headless_shell.exe", "chrome.exe")
-    $configured = 0
+    $configured = @()
     foreach ($root in $BrowserRoots) {
         if (-not (Test-Path $root)) { continue }
         $executables = Get-ChildItem -Path $root -Recurse -File -ErrorAction SilentlyContinue |
             Where-Object { $browserNames -contains $_.Name }
         foreach ($executable in $executables) {
             New-ItemProperty -Path $preferenceKey -Name $executable.FullName -Value "GpuPreference=2;" -PropertyType String -Force | Out-Null
-            $configured++
+            $configured += $executable.FullName
         }
     }
-    if ($configured -eq 0) { throw "Could not find Atom-managed Chromium executables to configure for the high-performance GPU." }
+    if ($configured.Count -eq 0) { throw "Could not find Atom-managed Chromium executables to configure for the high-performance GPU." }
+    return $configured
 }
 
-Set-AtomHighPerformanceGpuPreference -BrowserRoots @($hyperframesCache)
+$hyperframesBrowsers = Set-AtomHighPerformanceGpuPreference -BrowserRoots @($hyperframesCache)
+$hyperframesHeadlessShell = @($hyperframesBrowsers | Where-Object { $_ -match "(chrome-headless-shell|headless_shell)\\.exe$" } | Select-Object -First 1)[0]
+if (-not $hyperframesHeadlessShell) { throw "Could not identify the HyperFrames chrome-headless-shell.exe after configuring its RTX preference." }
 
 # Also repairs a partial install where the isolated Python runtime exists but Chromium
 # was removed. Playwright resolves the exact Chromium revision pinned by its package.
@@ -303,7 +306,7 @@ if (-not (Test-Path $config)) {
 # Keep node identity and network settings. Atom refreshes its managed model registry.
 $launcher = Join-Path $workspace "atom.cmd"
 $pythonCommand = if ($python.Name -eq "py") { "py -3" } else { '"' + $python.Source + '"' }
-$launcherContent = "@echo off`r`nset `"PLAYWRIGHT_BROWSERS_PATH=$graphicsBrowsers`"`r`nset `"HYPERFRAMES_CACHE_DIR=$hyperframesCache`"`r`nset `"PYTHONPATH=$workspace;$graphicsRuntime\Lib\site-packages;%PYTHONPATH%`"`r`nset `"PATH=$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);%PATH%`"`r`nset `"ATOM_HYPERFRAMES_NODE=$nodeExe`"`r`n$pythonCommand -m atom_server %*`r`n"
+$launcherContent = "@echo off`r`nset `"PLAYWRIGHT_BROWSERS_PATH=$graphicsBrowsers`"`r`nset `"HYPERFRAMES_CACHE_DIR=$hyperframesCache`"`r`nset `"PRODUCER_HEADLESS_SHELL_PATH=$hyperframesHeadlessShell`"`r`nset `"PYTHONPATH=$workspace;$graphicsRuntime\Lib\site-packages;%PYTHONPATH%`"`r`nset `"PATH=$(Split-Path $nodeExe);$(Split-Path $ffmpegExe);%PATH%`"`r`nset `"ATOM_HYPERFRAMES_NODE=$nodeExe`"`r`n$pythonCommand -m atom_server %*`r`n"
 Set-Content -Path $launcher -Value $launcherContent -Encoding Ascii
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")

@@ -1,0 +1,1 @@
+export function attach({root,timeline,start,duration}){const el=root.querySelector('[data-premium="photo"]');if(el)timeline.fromTo(el,{scale:1.08,xPercent:-2},{scale:1,xPercent:0,duration:Math.min(.7,duration),ease:'power1.out'},start)}

@@ -1,0 +1,13 @@
+{
+  "schema": "atom.premium-effects/v1",
+  "effects": [
+    {"id":"kinetic-headline","layer":"editorial","roles":["hook"],"max_per_video":1,"fallback":"caption-keyword","licence":"Apache-2.0","source":"effects/kinetic-headline","sha256":"2ed69ee199a3348b521ccf9ba3a78e35938bfe413c27f1b7638dc2654183ddb9"},
+    {"id":"metric-grid","layer":"editorial","roles":["proof"],"max_per_video":2,"fallback":"caption-keyword","licence":"Apache-2.0","source":"effects/metric-grid","sha256":"4cbdb9907eb5bd8b954d13786e15a264ad30db846d86e1d7bd17bfbb61cdfa15"},
+    {"id":"flow-rail","layer":"editorial","roles":["process"],"max_per_video":2,"fallback":"caption-keyword","licence":"Apache-2.0","source":"effects/flow-rail","sha256":"182682a59aecd21eab9fc69b0afc4b924a67b9d645c42a92cb786c573ba131d5"},
+    {"id":"caption-keyword","layer":"editorial","roles":["hook","proof","process","image","cta"],"max_per_video":2,"fallback":"caption-keyword","licence":"Apache-2.0","source":"effects/caption-keyword","sha256":"bcd3f796b3025bd9e280c20328681fdbf0bcfd4a8e6f541308a866e8d17aa8c4"},
+    {"id":"parallax-photo","layer":"transition","roles":["image"],"max_per_video":2,"fallback":"cinematic-zoom","licence":"Apache-2.0","source":"effects/parallax-photo","sha256":"eab13ee76ffdd6392187afcef894505a28896e97efe3a2a91222929451b92355"},
+    {"id":"light-leak","layer":"transition","roles":["hook"],"max_per_video":2,"fallback":"whip-pan","licence":"Apache-2.0","source":"effects/light-leak","sha256":"0126869d8f06447e2f5c82f91b15e15413a10ea3e4c586f2f97a51debbf7a865"},
+    {"id":"whip-pan","layer":"transition","roles":["proof","process"],"max_per_video":2,"fallback":"cinematic-zoom","licence":"Apache-2.0","source":"effects/whip-pan","sha256":"1015410e0674b15104cb43f70b256eff8dfd959dac3525783321902313f099da"},
+    {"id":"cinematic-zoom","layer":"transition","roles":["cta"],"max_per_video":2,"fallback":"caption-keyword","licence":"Apache-2.0","source":"effects/cinematic-zoom","sha256":"e12c65a9e5a5becb162fbd2b3bad9d45b308dba0b927922df487764cb25d16f0"}
+  ]
+}

@@ -57,6 +57,12 @@ class HyperFramesEncoderSelectionTest(unittest.TestCase):
             self.assertEqual(status["providers"]["remote.cpu"]["runtime"]["expected_version"], "0.10.15")
             self.assertEqual(status["providers"]["remote.gpu"]["runtime"]["packages"]["@hyperframes/producer"], "0.10.15")
 
+    def test_gpu_service_requires_nvidia_renderer(self):
+        root = Path(__file__).resolve().parents[1]
+        service = (root / "hyperframes" / "server.mjs").read_text(encoding="utf-8")
+        self.assertIn('ATOM_HYPERFRAMES_REQUIRED_GPU_VENDOR', service)
+        self.assertIn('remote.gpu requires ${requiredGpuVendor', service)
+
     def test_production_mp4_transfer_limit_is_256_mib(self):
         self.assertEqual(server_hyperframes.MAX_OUTPUT_BYTES, 256 * 1024 * 1024)
 

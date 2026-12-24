@@ -1,0 +1,1 @@
+export function attach({root,timeline,start,duration}){const el=root.querySelector('[data-premium="light-leak"]');if(el)timeline.fromTo(el,{opacity:0,xPercent:-30},{opacity:.65,xPercent:30,duration:Math.min(.3,duration),ease:'power1.inOut'},start)}

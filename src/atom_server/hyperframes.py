@@ -510,6 +510,7 @@ class HyperFramesServiceManager:
                 "ATOM_HYPERFRAMES_GPU_REPORT": str(projects.parent / "gpu-probe.json"),
                 "ATOM_HYPERFRAMES_RUNTIME_REPORT": str(projects.parent / "runtime-report.json"),
                 "ATOM_HYPERFRAMES_VERSION": self._runtime_version(),
+                "ATOM_HYPERFRAMES_REQUIRED_GPU_VENDOR": "nvidia" if provider == "gpu" else "",
                 "PRODUCER_AUTH_TOKEN": token,
                 "PRODUCER_HOST": "127.0.0.1",
                 "PRODUCER_PORT": str(port),

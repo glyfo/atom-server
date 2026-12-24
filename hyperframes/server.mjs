@@ -16,6 +16,11 @@ const mode = process.env.ATOM_HYPERFRAMES_MODE;
 const authToken = process.env.ATOM_HYPERFRAMES_AUTH_TOKEN;
 const gpuReportPath = process.env.ATOM_HYPERFRAMES_GPU_REPORT;
 const runtimeReportPath = process.env.ATOM_HYPERFRAMES_RUNTIME_REPORT;
+const requiredGpuVendor = (process.env.ATOM_HYPERFRAMES_REQUIRED_GPU_VENDOR || "nvidia").trim().toLowerCase();
+
+function isRequiredGpuRenderer(renderer) {
+  return !requiredGpuVendor || renderer.toLowerCase().includes(requiredGpuVendor);
+}
 
 function installedPackageVersion(packageName) {
   const manifest = new URL(`./node_modules/${packageName}/package.json`, import.meta.url);
@@ -79,8 +84,11 @@ async function main() {
     await resolveBrowserGpuMode("hardware");
     const renderer = await probedHardwareGpu();
     if (!renderer) throw new Error("HyperFrames Chromium did not confirm hardware WebGL; remote.gpu is unavailable");
-    writeJson(gpuReportPath, { status: "hardware", renderer, checkedAt: new Date().toISOString() });
-    report.browser_gpu = { status: "hardware", renderer };
+    if (!isRequiredGpuRenderer(renderer)) {
+      throw new Error(`HyperFrames Chromium selected '${renderer}', but remote.gpu requires ${requiredGpuVendor || "the configured"} GPU. Configure the exact chrome-headless-shell.exe for Windows high performance and restart Atom Server.`);
+    }
+    writeJson(gpuReportPath, { status: "hardware", renderer, required_vendor: requiredGpuVendor || null, checkedAt: new Date().toISOString() });
+    report.browser_gpu = { status: "hardware", renderer, required_vendor: requiredGpuVendor || null };
   } else {
     report.browser_gpu = { status: "software" };
   }

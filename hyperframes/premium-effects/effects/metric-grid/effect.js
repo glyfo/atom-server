@@ -1,0 +1,1 @@
+export function attach({root,timeline,start,duration}){const els=root.querySelectorAll('[data-premium="metric"]');timeline.fromTo(els,{opacity:0,scale:.92},{opacity:1,scale:1,stagger:.08,duration:Math.min(.42,duration),ease:'power2.out'},start)}

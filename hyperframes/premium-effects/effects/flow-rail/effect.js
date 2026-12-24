@@ -1,0 +1,1 @@
+export function attach({root,timeline,start,duration}){const el=root.querySelector('[data-premium="flow"]');if(el)timeline.fromTo(el,{scaleX:0,transformOrigin:'left center'},{scaleX:1,duration:Math.min(.6,duration),ease:'power2.inOut'},start)}
