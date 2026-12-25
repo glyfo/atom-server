@@ -63,6 +63,11 @@ class HyperFramesEncoderSelectionTest(unittest.TestCase):
         self.assertIn('ATOM_HYPERFRAMES_REQUIRED_GPU_VENDOR', service)
         self.assertIn('remote.gpu requires ${requiredGpuVendor', service)
 
+    def test_windows_service_disables_unstable_streaming_encoder(self):
+        root = Path(__file__).resolve().parents[1]
+        service = (root / "hyperframes" / "server.mjs").read_text(encoding="utf-8")
+        self.assertIn('process.env.PRODUCER_ENABLE_STREAMING_ENCODE = "false"', service)
+
     def test_production_mp4_transfer_limit_is_256_mib(self):
         self.assertEqual(server_hyperframes.MAX_OUTPUT_BYTES, 256 * 1024 * 1024)
 

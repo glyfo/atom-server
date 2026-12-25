@@ -71,6 +71,12 @@ process.env.PRODUCER_BROWSER_GPU_MODE = mode === "gpu" ? "hardware" : "software"
 process.env.PRODUCER_MAX_CONCURRENT_RENDERS = "1";
 process.env.PRODUCER_MAX_WORKERS = "1";
 process.env.PRODUCER_OUTPUT_ARTIFACT_TTL_MS = "60000";
+// Producer 0.10.15's Windows streaming encoder can close its Web Stream a
+// second time after successfully delivering the artifact. The uncaught Node
+// error then terminates the long-lived GPU service, so the next render fails.
+// Atom bounds render concurrency and has ample transient disk space; capture
+// frames on disk until the upstream streaming lifecycle is proven stable.
+process.env.PRODUCER_ENABLE_STREAMING_ENCODE = "false";
 process.env.PRODUCER_ALLOW_DEBUG = "0";
 process.env.HYPERFRAMES_NO_TELEMETRY = "1";
 process.env.PRODUCER_RESTRICT_PAGE_NETWORK = "true";
