@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -92,6 +93,20 @@ class PremiumEffectsTests(unittest.TestCase):
             self.assertIn('"composition_id":"proof"', bootstrap)
             self.assertIn("plans for multiple compositions require composition_id", bootstrap)
             self.assertIn("window.__timelines[compositionId] ||", bootstrap)
+
+    def test_generated_bootstrap_executes_for_multiple_compositions(self):
+        assemble = load_tool("assemble")
+        runtime = ROOT / "tests" / "premium_effects_runtime.mjs"
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            (project / "package.json").write_text('{"type":"module"}')
+            (project / "index.html").write_text('<html><body><main data-composition-id="hook"></main><main data-composition-id="proof"></main></body></html>')
+            assemble.assemble(LIBRARY, project, [
+                {"composition_id": "hook", "effects": ["kinetic-headline"], "transition_out": "light-leak"},
+                {"composition_id": "proof", "effects": ["metric-grid"], "transition_out": "whip-pan"},
+            ])
+            result = subprocess.run(["node", str(runtime), str(project / "premium-effects" / "bootstrap.js")], check=True, capture_output=True, text=True)
+            self.assertEqual(["hook", "proof"], [item["compositionId"] for item in json.loads(result.stdout)["bindings"]])
 
     def test_assembler_rejects_ambiguous_or_malformed_plan_bindings(self):
         assemble = load_tool("assemble")
