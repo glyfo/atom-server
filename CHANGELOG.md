@@ -2,6 +2,10 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.15
+
+- The installer now obtains the exact Chromium executable from `hyperframes browser path`, verifies Windows persisted its RTX preference, performs a clean Atom start, and refuses to report installation success unless the live HyperFrames GPU probe confirms NVIDIA. An old cached browser can no longer silently become the launcher path after an update.
+
 ## 0.6.14
 
 - Windows HyperFrames renders now use the Producer's disk capture route. The pinned Producer 0.10.15 streaming encoder could throw `ReadableStream is already closed` after a successful GPU result was delivered, terminating the long-lived GPU service and making the next render fail. The renderer still uses NVIDIA Chromium hardware WebGL and NVENC H.264 encoding; only the temporary frame transport changes.

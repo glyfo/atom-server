@@ -241,6 +241,8 @@ try {
 # below selects the RTX, and Atom verifies the renderer with a WebGL probe.
 & (Join-Path (Split-Path $nodeExe) "npx.cmd") --prefix $hyperframesRoot --no-install hyperframes browser ensure *>> $npmLog
 if ($LASTEXITCODE -ne 0) { throw "HyperFrames Chromium setup failed. See logs/hyperframes-install.log." }
+$hyperframesHeadlessShell = ((& (Join-Path (Split-Path $nodeExe) "npx.cmd") --prefix $hyperframesRoot --no-install hyperframes browser path 2>> $npmLog | Select-Object -Last 1) -as [string]).Trim()
+if (-not $hyperframesHeadlessShell -or -not (Test-Path $hyperframesHeadlessShell)) { throw "HyperFrames did not report an executable Chromium path after browser setup." }
 
 # Ask Windows to route both Atom-managed Chromium installations to its high-performance
 # adapter (the RTX on hybrid-GPU systems). GPU selection is per executable, so configure
@@ -267,8 +269,12 @@ function Set-AtomHighPerformanceGpuPreference {
 }
 
 $hyperframesBrowsers = Set-AtomHighPerformanceGpuPreference -BrowserRoots @($hyperframesCache)
-$hyperframesHeadlessShell = @($hyperframesBrowsers | Where-Object { $_ -match '(chrome-headless-shell|headless_shell|chrome)\.exe$' } | Select-Object -First 1)[0]
-if (-not $hyperframesHeadlessShell) { throw "Could not identify the HyperFrames Chromium executable after configuring its RTX preference." }
+# Configure and verify the exact executable HyperFrames resolved, not merely the
+# first matching binary found in a cache left by an older release.
+$preferenceKey = "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences"
+New-ItemProperty -Path $preferenceKey -Name $hyperframesHeadlessShell -Value "GpuPreference=2;" -PropertyType String -Force | Out-Null
+$configuredPreference = Get-ItemPropertyValue -Path $preferenceKey -Name $hyperframesHeadlessShell -ErrorAction Stop
+if ($configuredPreference -notmatch 'GpuPreference=2') { throw "Windows did not persist the RTX preference for the HyperFrames Chromium executable." }
 
 # Also repairs a partial install where the isolated Python runtime exists but Chromium
 # was removed. Playwright resolves the exact Chromium revision pinned by its package.
@@ -330,4 +336,11 @@ if ($NoStart) {
     Write-Host "Run: atom start"
 } else {
     & $launcher start
+    if ($LASTEXITCODE -ne 0) { throw "Atom Server did not start after installation." }
+    $installedStatus = (& $launcher status | ConvertFrom-Json)
+    $gpuProvider = $installedStatus.services.hyperframes.providers.'remote.gpu'
+    if ($gpuProvider.status -ne "ready" -or [string]$gpuProvider.browser_renderer -notmatch 'NVIDIA') {
+        & $launcher stop | Out-Null
+        throw "Atom Server installation refused to continue because HyperFrames did not verify the NVIDIA renderer. Windows must assign '$hyperframesHeadlessShell' to the high-performance GPU before Atom can start."
+    }
 }

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atom Server API",
-    "version": "0.6.14",
+    "version": "0.6.15",
     "description": "What the Atom client may rely on from an Atom Server. A change to a path, a field or a status here must break a test on both sides.",
     "license": {
       "name": "Apache-2.0",
