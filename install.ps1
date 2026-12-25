@@ -199,7 +199,7 @@ if ($actualHash -ne $expectedHash) { Remove-Item -Force $releaseZip; throw "The 
 if (Test-Path $releaseRoot) { Remove-Item -Recurse -Force $releaseRoot }
 Expand-Archive -Path $releaseZip -DestinationPath $releaseRoot -Force
 Remove-Item -Force $releaseZip
-foreach ($file in @("package.json", "package-lock.json", "server.mjs")) {
+foreach ($file in @("package.json", "package-lock.json", "server.mjs", "patch-engine-gpu.mjs")) {
     $destination = Join-Path $hyperframesRoot $file
     $temporary = "$destination.download"
     Copy-Item -Force (Join-Path $releaseRoot "hyperframes\$file") $temporary
@@ -221,6 +221,8 @@ if (-not (Test-Path $producerModule) -or $installedLockHash -ne $desiredLockHash
     if ($LASTEXITCODE -ne 0) { throw "HyperFrames dependencies failed to install. See logs/hyperframes-install.log." }
     Set-Content -Path $installedLock -Value $desiredLockHash -Encoding Ascii
 }
+& $nodeExe (Join-Path $hyperframesRoot "patch-engine-gpu.mjs")
+if ($LASTEXITCODE -ne 0) { throw "Could not apply the pinned HyperFrames NVIDIA launch patch. See logs/hyperframes-install.log." }
 $hyperframesPackage = Get-Content -Raw -Path (Join-Path $hyperframesRoot "package.json") | ConvertFrom-Json
 $expectedHyperframesVersion = [string]$hyperframesPackage.dependencies.'@hyperframes/producer'
 $previousHyperframesVersion = $env:ATOM_HYPERFRAMES_VERSION

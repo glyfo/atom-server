@@ -27,7 +27,7 @@ jobs:
           cp -r src/atom_server build/atom_server
           find build -name __pycache__ -prune -exec rm -rf {} +
           mkdir build/hyperframes
-          cp hyperframes/package.json hyperframes/package-lock.json hyperframes/server.mjs build/hyperframes/
+          cp hyperframes/package.json hyperframes/package-lock.json hyperframes/server.mjs hyperframes/patch-engine-gpu.mjs build/hyperframes/
           cp -r hyperframes/premium-effects build/hyperframes/
           cp -r contract LICENSE NOTICE build/
           (cd build && zip -qr "../${name}.zip" .)
