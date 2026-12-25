@@ -28,6 +28,11 @@ class PremiumEffectsTests(unittest.TestCase):
         self.assertEqual(["metric-grid"], first["effects"])
         self.assertEqual("whip-pan", first["transition_out"])
 
+    def test_selection_preserves_explicit_composition_binding(self):
+        select = load_tool("select")
+        plan = select.select_effects({"id": "proof-1", "role": "proof", "composition_id": "scene-proof"}, project_id="canary")
+        self.assertEqual("scene-proof", plan["composition_id"])
+
     def test_assembler_vendors_only_selected_effects(self):
         assemble = load_tool("assemble")
         with tempfile.TemporaryDirectory() as temporary:
@@ -60,3 +65,19 @@ class PremiumEffectsTests(unittest.TestCase):
             self.assertIn("kinetic-headline/effect.css", html)
             self.assertIn("gsap@3.15.0/dist/gsap.min.js", html)
             self.assertIn("premium-effects/bootstrap.js", html)
+
+    def test_assembler_binds_each_plan_to_its_composition(self):
+        assemble = load_tool("assemble")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            (project / "index.html").write_text('<html><body><main data-composition-id="hook" data-duration="2"></main><main data-composition-id="proof" data-duration="2"></main></body></html>')
+            plans = [
+                {"composition_id": "hook", "effects": ["kinetic-headline"], "transition_out": "light-leak"},
+                {"composition_id": "proof", "effects": ["metric-grid"], "transition_out": "whip-pan"},
+            ]
+            assemble.assemble(LIBRARY, project, plans)
+            bootstrap = (project / "premium-effects" / "bootstrap.js").read_text()
+            self.assertIn('"composition_id":"hook"', bootstrap)
+            self.assertIn('"composition_id":"proof"', bootstrap)
+            self.assertIn("plans for multiple compositions require composition_id", bootstrap)
+            self.assertIn("window.__timelines[compositionId] ||", bootstrap)

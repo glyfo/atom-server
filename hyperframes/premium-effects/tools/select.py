@@ -15,7 +15,13 @@ def select_effects(scene: dict, theme: dict | None = None, project_id: str = "de
         raise ValueError("scene requires a non-empty id and a supported role")
     seed = hashlib.sha256(f"{project_id}:{scene_id}".encode()).hexdigest()
     effect = ROLE_FALLBACKS[role]
-    return {"scene_id": scene_id, "effects": [effect], "transition_out": TRANSITIONS[role], "fallback": [effect], "seed": seed, "theme": (theme or {}).get("id", "editorial-premium")}
+    plan = {"scene_id": scene_id, "effects": [effect], "transition_out": TRANSITIONS[role], "fallback": [effect], "seed": seed, "theme": (theme or {}).get("id", "editorial-premium")}
+    composition_id = scene.get("composition_id")
+    if composition_id is not None:
+        if not isinstance(composition_id, str) or not composition_id:
+            raise ValueError("scene composition_id must be a non-empty string when present")
+        plan["composition_id"] = composition_id
+    return plan
 
 if __name__ == "__main__":
     import argparse
