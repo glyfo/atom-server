@@ -331,9 +331,8 @@ if ($pathParts -notcontains $workspace) {
 if (($env:Path -split ';') -notcontains $workspace) { $env:Path = "$workspace;$env:Path" }
 
 Remove-Item -Recurse -Force $releaseRoot
-Write-Host "Atom server $($Version -replace '^v', '') is installed."
 if ($NoStart) {
-    Write-Host "Run: atom start"
+    Write-Host "Atom server $($Version -replace '^v', '') is staged without starting. Run: atom start"
 } else {
     & $launcher start
     if ($LASTEXITCODE -ne 0) { throw "Atom Server did not start after installation." }
@@ -343,4 +342,5 @@ if ($NoStart) {
         & $launcher stop | Out-Null
         throw "Atom Server installation refused to continue because HyperFrames did not verify the NVIDIA renderer. Windows must assign '$hyperframesHeadlessShell' to the high-performance GPU before Atom can start."
     }
+    Write-Host "Atom server $($Version -replace '^v', '') is installed and HyperFrames NVIDIA rendering is verified."
 }

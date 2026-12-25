@@ -969,6 +969,12 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("hyperframes browser path", installer)
         self.assertIn("Get-ItemPropertyValue -Path $preferenceKey -Name $hyperframesHeadlessShell", installer)
         self.assertIn("installation refused to continue because HyperFrames did not verify the NVIDIA renderer", installer)
+        self.assertIn("is staged without starting", installer)
+        self.assertIn("is installed and HyperFrames NVIDIA rendering is verified", installer)
+        self.assertGreater(
+            installer.index("is installed and HyperFrames NVIDIA rendering is verified"),
+            installer.index("installation refused to continue because HyperFrames did not verify the NVIDIA renderer"),
+        )
         self.assertIn("premium-effects", installer)
         self.assertNotIn("Select-Object -First 1", installer)
         for package in ("@hyperframes/producer", "@hyperframes/engine", "hyperframes"):
