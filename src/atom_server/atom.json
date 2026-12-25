@@ -57,7 +57,7 @@
   "gpu": {"enabled": true, "max_active_runtimes": 1, "minimum_free_memory_mb": 1280, "image_reserve_memory_mb": 2304, "max_graphics_jobs": 1},
   "graphics": {"runtime": "playwright-1.56.0", "renderer": "WebGL2/ANGLE-D3D11", "max_frames": 48},
   "hyperframes": {
-    "version": "0.10.15",
+    "version": "0.10.72",
     "node": {"version": "22.20.0", "url": "https://nodejs.org/dist/v22.20.0/node-v22.20.0-win-x64.zip", "sha256": "bb819d6eb8f5bfda294bbc83a7e4ec6539da67c4233d54b0d655b9248b15e29d"},
     "ffmpeg": {"version": "N-129501-g48f73e9288-lgpl", "license": "LGPL-2.1-or-later", "url": "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-04-12-45/ffmpeg-N-129501-g48f73e9288-win64-lgpl.zip", "sha256": "a59dd11b60053023885abc1523c70e720d846f3431a5bd101ae31c2d47bc96c8"}
   },

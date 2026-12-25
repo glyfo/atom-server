@@ -33,7 +33,7 @@ Every call except pairing needs the token that `atom pair` issues.
 
 ## Premium-video render foundation
 
-Atom keeps the verified HyperFrames Producer, engine and CLI pin at `0.10.15` for this release. Before a provider becomes ready, Atom verifies that all three installed packages match that pin; `/status.services.hyperframes` and `GET /skills` then expose the runtime report that was actually started. A later HyperFrames version change is deliberately a separate RTX canary, not part of the effects foundation.
+Atom keeps the HyperFrames Producer, engine and CLI pin at `0.10.72` for this release. Before a provider becomes ready, Atom verifies that all three installed packages match that pin; `/status.services.hyperframes` and `GET /skills` then expose the runtime report that was actually started. Every runtime version change requires an RTX canary before streaming capture can be enabled.
 
 The renderer remains one Atom-managed service: it listens only on loopback with a per-process bearer token, serializes renders, bounds worker requests in Atom, restricts render-page networking, and confirms hardware WebGL before it exposes `remote.gpu`. For production compositions, request `provider: "remote.gpu"` with `capture: "screenshot"`; this is the verified route for the current NVIDIA node. This update prepares the runtime for a future local effects library; it does not add effects or change existing productions.
 

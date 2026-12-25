@@ -2,6 +2,11 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.19
+
+- Pins the complete HyperFrames runtime to `0.10.72`, the latest compatible upstream release. Atom continues to enforce matching Producer, Engine, and CLI versions before exposing a provider; remaining audit findings are inherited from upstream `linkedom`/`htmlparser2` dependencies without a compatible remediation.
+- Retains the proven Windows disk capture route pending a real RTX canary of the newer upstream streaming lifecycle.
+
 ## 0.6.18
 
 - Consolidates Atom-managed Chromium storage under `AppData\\Local\\Atom\\browsers`: `playwright` for Atom graphics and `hyperframes` for premium GPU rendering. The runtimes remain version-isolated while their GPU assignments and cleanup live under one visible Atom root.
