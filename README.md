@@ -75,6 +75,12 @@ The installer installs the exact `package-lock.json` and does not edit files ins
 
 The cleanup script is a preview by default and removes nothing until `-Remove` is supplied. It only accepts workspaces it can identify as Atom Server, stops the server before deletion, removes Atom-specific GPU preferences and user `PATH` entries, and leaves Python, NVIDIA, and other browsers untouched. Atom keeps its two isolated browser runtimes under one root: `browsers\playwright` and `browsers\hyperframes`. The optional switch removes the legacy external HyperFrames cache used by releases before 0.6.18.
 
+For a complete reset in one PowerShell command:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/glyfo/atom-server/main/scripts/clean-atom-install.ps1))) -Remove -IncludeLegacyHyperFramesCache -Confirm:$false
+```
+
 ```powershell
 irm https://raw.githubusercontent.com/glyfo/atom-server/main/scripts/clean-atom-install.ps1 -OutFile .\clean-atom-install.ps1
 .\clean-atom-install.ps1
