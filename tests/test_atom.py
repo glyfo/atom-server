@@ -968,6 +968,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("GpuPreference=2;", installer)
         self.assertIn("hyperframes browser path", installer)
         self.assertIn("Get-ItemPropertyValue -Path $preferenceKey -Name $hyperframesHeadlessShell", installer)
+        self.assertIn('$graphicsBrowsers = Join-Path $workspace "browsers\\playwright"', installer)
+        self.assertIn('$hyperframesCache = Join-Path $workspace "browsers\\hyperframes"', installer)
+        self.assertNotIn('Join-Path $env:USERPROFILE ".cache\\hyperframes"', installer)
         self.assertIn("installation refused to continue because HyperFrames did not verify the NVIDIA renderer", installer)
         self.assertIn("is staged without starting", installer)
         self.assertIn("is installed and HyperFrames NVIDIA rendering is verified", installer)
@@ -984,6 +987,20 @@ class AtomTestCase(unittest.TestCase):
             self.assertTrue((root / "src" / "atom_server" / name).is_file(), name)
         for name in ("package.json", "package-lock.json", "server.mjs"):
             self.assertTrue((root / "hyperframes" / name).is_file(), name)
+
+    def test_cleanup_script_requires_an_explicit_destructive_opt_in(self):
+        root = Path(__file__).resolve().parents[1]
+        cleanup = (root / "scripts" / "clean-atom-install.ps1").read_text()
+        self.assertIn("SupportsShouldProcess = $true", cleanup)
+        self.assertIn("[switch]$Remove", cleanup)
+        self.assertIn("[switch]$IncludeLegacyHyperFramesCache", cleanup)
+        self.assertIn("Preview only: no files, PATH entries, or GPU preferences were changed.", cleanup)
+        self.assertIn("Refusing to remove", cleanup)
+        self.assertIn("Stop-AtomServerWorkspace", cleanup)
+        self.assertIn("Remove-Item -LiteralPath $target -Recurse -Force", cleanup)
+        self.assertIn("$env:LOCALAPPDATA 'Atom'", cleanup)
+        self.assertIn("$env:USERPROFILE '.cache\\hyperframes'", cleanup)
+        self.assertNotIn("Remove-Item -Recurse -Force $env:USERPROFILE", cleanup)
 
     def test_llama_tuning_only_uses_flags_supported_by_pinned_help(self):
         profile = {"context_size": 8192, "parallel": 1, "flash_attention": "on", "cache_type_k": "q8_0", "cache_type_v": "q8_0", "mmproj_offload": False}

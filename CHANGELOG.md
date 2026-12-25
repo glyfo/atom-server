@@ -2,6 +2,11 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.18
+
+- Consolidates Atom-managed Chromium storage under `AppData\\Local\\Atom\\browsers`: `playwright` for Atom graphics and `hyperframes` for premium GPU rendering. The runtimes remain version-isolated while their GPU assignments and cleanup live under one visible Atom root.
+- Adds `scripts/clean-atom-install.ps1`, a preview-first, ownership-checked cleanup utility. It stops Atom safely, removes only Atom-specific files, GPU preferences, and `PATH` entries, and can explicitly remove the legacy external HyperFrames cache.
+
 ## 0.6.17
 
 - Adds the premium HyperFrames effects library to release artifacts, including multi-composition assembly, runtime bootstrap, project-level validation, and end-to-end contracts for effect bindings, CSS, manifests, and render roots.

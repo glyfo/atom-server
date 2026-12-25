@@ -71,6 +71,18 @@ The installer downloads one release asset, `atom-server-<version>.zip`, and refu
 
 The installer installs the exact `package-lock.json` and does not edit files inside `node_modules`. Windows' per-executable GPU preference and Atom's runtime WebGL probe remain the source of truth for GPU selection.
 
+## Reset a Windows node
+
+The cleanup script is a preview by default and removes nothing until `-Remove` is supplied. It only accepts workspaces it can identify as Atom Server, stops the server before deletion, removes Atom-specific GPU preferences and user `PATH` entries, and leaves Python, NVIDIA, and other browsers untouched. Atom keeps its two isolated browser runtimes under one root: `browsers\playwright` and `browsers\hyperframes`. The optional switch removes the legacy external HyperFrames cache used by releases before 0.6.18.
+
+```powershell
+irm https://raw.githubusercontent.com/glyfo/atom-server/main/scripts/clean-atom-install.ps1 -OutFile .\clean-atom-install.ps1
+.\clean-atom-install.ps1
+.\clean-atom-install.ps1 -Remove -IncludeLegacyHyperFramesCache
+```
+
+Restart Windows after cleanup, then use the installer above for a fresh node.
+
 ## Check a Mac (Apple Silicon)
 
 Atom Server does not support macOS as a production node yet. To check whether an Apple Silicon Mac has the hardware and the local software needed for a future node, copy and paste this command in Terminal:

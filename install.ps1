@@ -145,7 +145,7 @@ if ($drive.Free -lt 2GB) {
 $graphicsVersion = "1.56.0"
 $graphicsRuntime = Join-Path $workspace "runtimes\graphics-playwright-$graphicsVersion"
 $graphicsPython = Join-Path $graphicsRuntime "Scripts\python.exe"
-$graphicsBrowsers = Join-Path $workspace "browsers"
+$graphicsBrowsers = Join-Path $workspace "browsers\playwright"
 if (-not (Test-Path $graphicsPython)) {
     $stagingRuntime = Join-Path $workspace "runtimes\graphics-playwright-$graphicsVersion.installing"
     if (Test-Path $stagingRuntime) { Remove-Item -Recurse -Force $stagingRuntime }
@@ -182,7 +182,7 @@ if (-not (Test-Path $ffmpegExe)) {
 }
 
 $hyperframesRoot = Join-Path $workspace "hyperframes"
-$hyperframesCache = Join-Path $env:USERPROFILE ".cache\hyperframes"
+$hyperframesCache = Join-Path $workspace "browsers\hyperframes"
 $env:HYPERFRAMES_CACHE_DIR = $hyperframesCache
 New-Item -ItemType Directory -Force -Path $hyperframesRoot | Out-Null
 # One release asset holds every file of the server. It is checked against the SHA-256 that the release publishes.
@@ -244,10 +244,9 @@ if ($LASTEXITCODE -ne 0) { throw "HyperFrames Chromium setup failed. See logs/hy
 $hyperframesHeadlessShell = ((& (Join-Path (Split-Path $nodeExe) "npx.cmd") --prefix $hyperframesRoot --no-install hyperframes browser path 2>> $npmLog | Select-Object -Last 1) -as [string]).Trim()
 if (-not $hyperframesHeadlessShell -or -not (Test-Path $hyperframesHeadlessShell)) { throw "HyperFrames did not report an executable Chromium path after browser setup." }
 
-# Ask Windows to route both Atom-managed Chromium installations to its high-performance
-# adapter (the RTX on hybrid-GPU systems). GPU selection is per executable, so configure
-# HyperFrames and Playwright browsers separately. Chromium still reports the actual GPU
-# it uses; atom status remains the source of truth after restarting the server.
+# Ask Windows to route Atom's two isolated browser runtimes to its high-performance
+# adapter (the RTX on hybrid-GPU systems). Both live under Atom\browsers, but GPU
+# selection is per executable, so HyperFrames and Playwright remain separate.
 function Set-AtomHighPerformanceGpuPreference {
     param([string[]]$BrowserRoots)
 
@@ -268,9 +267,8 @@ function Set-AtomHighPerformanceGpuPreference {
     return $configured
 }
 
-$hyperframesBrowsers = Set-AtomHighPerformanceGpuPreference -BrowserRoots @($hyperframesCache)
-# Configure and verify the exact executable HyperFrames resolved, not merely the
-# first matching binary found in a cache left by an older release.
+# Configure and verify only the exact executable HyperFrames resolved. Do not scan a
+# cache: a stale browser must never become the GPU target after an update.
 $preferenceKey = "HKCU:\Software\Microsoft\DirectX\UserGpuPreferences"
 New-ItemProperty -Path $preferenceKey -Name $hyperframesHeadlessShell -Value "GpuPreference=2;" -PropertyType String -Force | Out-Null
 $configuredPreference = Get-ItemPropertyValue -Path $preferenceKey -Name $hyperframesHeadlessShell -ErrorAction Stop
