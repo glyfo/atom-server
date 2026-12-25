@@ -37,4 +37,26 @@ class PremiumEffectsTests(unittest.TestCase):
             self.assertEqual(["metric-grid", "whip-pan"], manifest["effects"])
             self.assertTrue((project / "premium-effects" / "metric-grid" / "effect.js").is_file())
             self.assertFalse((project / "premium-effects" / "kinetic-headline").exists())
-            self.assertEqual("atom.premium-effects-manifest/v1", json.loads((project / "premium-effects-manifest.json").read_text())["schema"])
+            generated = json.loads((project / "premium-effects-manifest.json").read_text())
+            self.assertEqual("atom.premium-effects-manifest/v1", generated["schema"])
+            self.assertEqual("hyperframes-gsap-timeline/v1", generated["adapter"])
+            bootstrap = (project / "premium-effects" / "bootstrap.js").read_text()
+            self.assertIn('window.__timelines[compositionId] = timeline', bootstrap)
+            self.assertIn('attach0', bootstrap)
+            self.assertIn('attach1', bootstrap)
+
+    def test_assembler_is_repeatable_and_replaces_legacy_tags(self):
+        assemble = load_tool("assemble")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            (project / "index.html").write_text('<html><body><main data-composition-id="canary" data-duration="2"></main></body></html>')
+            first = {"effects": ["metric-grid"], "transition_out": "whip-pan"}
+            second = {"effects": ["kinetic-headline"], "transition_out": "light-leak"}
+            assemble.assemble(LIBRARY, project, first)
+            assemble.assemble(LIBRARY, project, second)
+            html = (project / "index.html").read_text()
+            self.assertEqual(1, html.count("atom-premium-effects:start"))
+            self.assertNotIn("metric-grid/effect.css", html)
+            self.assertIn("kinetic-headline/effect.css", html)
+            self.assertIn("gsap@3.15.0/dist/gsap.min.js", html)
+            self.assertIn("premium-effects/bootstrap.js", html)
