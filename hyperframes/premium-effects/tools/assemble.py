@@ -106,6 +106,7 @@ def assemble(library: Path, project: Path, plans: list[dict]) -> dict:
     catalog = json.loads((library / "catalog.json").read_text())
     entries = {entry["id"]: entry for entry in catalog["effects"]}
     selected = []
+    bound_compositions: set[str] = set()
     for plan in plans:
         effects = plan.get("effects", [])
         if not isinstance(effects, list) or not all(isinstance(effect_id, str) and effect_id for effect_id in effects):
@@ -113,7 +114,14 @@ def assemble(library: Path, project: Path, plans: list[dict]) -> dict:
         composition_id = plan.get("composition_id")
         if composition_id is not None and (not isinstance(composition_id, str) or not composition_id):
             raise ValueError("plan composition_id must be a non-empty string when present")
-        for effect_id in [*effects, plan.get("transition_out")]:
+        if composition_id in bound_compositions:
+            raise ValueError(f"duplicate plan composition_id: {composition_id}")
+        if composition_id is not None:
+            bound_compositions.add(composition_id)
+        transition_out = plan.get("transition_out")
+        if transition_out is not None and (not isinstance(transition_out, str) or not transition_out):
+            raise ValueError("plan transition_out must be a non-empty effect ID when present")
+        for effect_id in [*effects, transition_out]:
             if effect_id and effect_id not in selected: selected.append(effect_id)
     output = project / "premium-effects"; output.mkdir(exist_ok=True)
     files = []

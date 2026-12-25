@@ -81,3 +81,16 @@ class PremiumEffectsTests(unittest.TestCase):
             self.assertIn('"composition_id":"proof"', bootstrap)
             self.assertIn("plans for multiple compositions require composition_id", bootstrap)
             self.assertIn("window.__timelines[compositionId] ||", bootstrap)
+
+    def test_assembler_rejects_ambiguous_or_malformed_plan_bindings(self):
+        assemble = load_tool("assemble")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            (project / "index.html").write_text("<html><body></body></html>")
+            with self.assertRaisesRegex(ValueError, "duplicate plan composition_id"):
+                assemble.assemble(LIBRARY, project, [
+                    {"composition_id": "scene", "effects": ["metric-grid"]},
+                    {"composition_id": "scene", "effects": ["flow-rail"]},
+                ])
+            with self.assertRaisesRegex(ValueError, "transition_out"):
+                assemble.assemble(LIBRARY, project, {"effects": ["metric-grid"], "transition_out": 1})
