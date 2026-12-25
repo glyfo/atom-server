@@ -75,6 +75,9 @@ def validate_project(project: Path) -> list[str]:
         errors.append("index does not load the premium bootstrap")
     if "gsap@3.15.0/dist/gsap.min.js" not in html:
         errors.append("index does not declare the pinned GSAP runtime")
+    for effect_id in effects:
+        if f'href="premium-effects/{effect_id}/effect.css"' not in html:
+            errors.append(f"index does not load stylesheet for effect: {effect_id}")
     parser = CompositionParser()
     parser.feed(html)
     composition_ids = set(parser.ids)

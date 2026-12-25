@@ -129,6 +129,10 @@ class PremiumEffectsTests(unittest.TestCase):
             (project / "index.html").write_text('<html><body><main data-composition-id="proof" data-duration="2"></main></body></html>')
             assemble.assemble(LIBRARY, project, {"composition_id": "proof", "effects": ["metric-grid"], "transition_out": "whip-pan"})
             self.assertEqual([], validate_project.validate_project(project))
+            index = project / "index.html"
+            index.write_text(index.read_text().replace('href="premium-effects/whip-pan/effect.css"', 'href="premium-effects/missing/effect.css"'))
+            self.assertIn("index does not load stylesheet for effect: whip-pan", validate_project.validate_project(project))
+            assemble.assemble(LIBRARY, project, {"composition_id": "proof", "effects": ["metric-grid"], "transition_out": "whip-pan"})
             (project / "premium-effects" / "metric-grid" / "effect.js").write_text("tampered")
             self.assertIn("assembled file checksum mismatch: premium-effects/metric-grid/effect.js", validate_project.validate_project(project))
 
