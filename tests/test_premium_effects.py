@@ -94,3 +94,30 @@ class PremiumEffectsTests(unittest.TestCase):
                 ])
             with self.assertRaisesRegex(ValueError, "transition_out"):
                 assemble.assemble(LIBRARY, project, {"effects": ["metric-grid"], "transition_out": 1})
+
+    def test_assembled_project_is_preflight_validated_and_tampering_is_detected(self):
+        assemble = load_tool("assemble")
+        validate_project = load_tool("validate_project")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            (project / "index.html").write_text('<html><body><main data-composition-id="proof" data-duration="2"></main></body></html>')
+            assemble.assemble(LIBRARY, project, {"composition_id": "proof", "effects": ["metric-grid"], "transition_out": "whip-pan"})
+            self.assertEqual([], validate_project.validate_project(project))
+            (project / "premium-effects" / "metric-grid" / "effect.js").write_text("tampered")
+            self.assertIn("assembled file checksum mismatch: premium-effects/metric-grid/effect.js", validate_project.validate_project(project))
+
+    def test_preflight_reports_a_malformed_manifest_without_crashing(self):
+        validate_project = load_tool("validate_project")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            (project / "index.html").write_text("<html><body></body></html>")
+            (project / "premium-effects-manifest.json").write_text(json.dumps({
+                "schema": "atom.premium-effects-manifest/v1",
+                "adapter": "hyperframes-gsap-timeline/v1",
+                "effects": ["metric-grid"],
+                "plans": [{"effects": "metric-grid", "transition_out": 1}],
+                "files": [],
+            }))
+            errors = validate_project.validate_project(project)
+            self.assertIn("plan effects must be non-empty effect IDs", errors)
+            self.assertIn("plan transition_out must be a non-empty effect ID", errors)

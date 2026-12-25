@@ -9,3 +9,9 @@ Each assembled project gets a GSAP bootstrap that registers its effects in the H
 ```
 
 The generated bootstrap reuses an authored `window.__timelines[composition_id]` when present; otherwise it creates a paused timeline and registers it. The declared `data-duration` remains the minimum seekable duration.
+
+Before submitting a portable project, run the local preflight gate. It verifies selected-file hashes, the single integration block, pinned GSAP, declared effects, and composition bindings without requiring a GPU node:
+
+```sh
+python3 tools/validate_project.py /path/to/project
+```
