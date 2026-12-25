@@ -75,6 +75,7 @@ process.env.PRODUCER_ALLOW_DEBUG = "0";
 process.env.HYPERFRAMES_NO_TELEMETRY = "1";
 process.env.PRODUCER_RESTRICT_PAGE_NETWORK = "true";
 process.env.ATOM_HYPERFRAMES_CHROMIUM_ARGS = "--use-gl=angle --use-angle=d3d11 --force_high_performance_gpu --enable-webgl --ignore-gpu-blocklist --disable-software-rasterizer";
+process.env.ATOM_HYPERFRAMES_CHROMIUM_PROBE_ARGS = process.env.ATOM_HYPERFRAMES_CHROMIUM_ARGS;
 
 async function main() {
   const report = { ...runtimeInfo(), mode, started_at: new Date().toISOString() };
