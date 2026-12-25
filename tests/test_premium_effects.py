@@ -151,3 +151,19 @@ class PremiumEffectsTests(unittest.TestCase):
             errors = validate_project.validate_project(project)
             self.assertIn("plan effects must be non-empty effect IDs", errors)
             self.assertIn("plan transition_out must be a non-empty effect ID", errors)
+
+    def test_preflight_requires_unique_effects_and_composition_roots(self):
+        validate_project = load_tool("validate_project")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            (project / "index.html").write_text('<html><body><main data-composition-id="same"></main><main data-composition-id="same"></main></body></html>')
+            (project / "premium-effects-manifest.json").write_text(json.dumps({
+                "schema": "atom.premium-effects-manifest/v1",
+                "adapter": "hyperframes-gsap-timeline/v1",
+                "effects": ["metric-grid", "metric-grid"],
+                "plans": [],
+                "files": [],
+            }))
+            errors = validate_project.validate_project(project)
+            self.assertIn("manifest effects must not contain duplicates", errors)
+            self.assertIn("index contains duplicate data-composition-id values", errors)

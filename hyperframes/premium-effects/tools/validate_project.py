@@ -47,6 +47,8 @@ def validate_project(project: Path) -> list[str]:
     if not isinstance(effects, list) or not all(isinstance(effect, str) and effect for effect in effects):
         errors.append("manifest effects must be non-empty effect IDs")
         effects = []
+    elif len(set(effects)) != len(effects):
+        errors.append("manifest effects must not contain duplicates")
     if not isinstance(plans, list) or not all(isinstance(plan, dict) for plan in plans):
         errors.append("manifest plans must be objects")
         plans = []
@@ -81,6 +83,8 @@ def validate_project(project: Path) -> list[str]:
     parser = CompositionParser()
     parser.feed(html)
     composition_ids = set(parser.ids)
+    if not composition_ids:
+        errors.append("index contains no data-composition-id root")
     if len(composition_ids) != len(parser.ids):
         errors.append("index contains duplicate data-composition-id values")
     bindings: set[str] = set()
