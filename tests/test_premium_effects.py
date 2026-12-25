@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,16 @@ class PremiumEffectsTests(unittest.TestCase):
     def test_catalog_passes_offline_policy(self):
         validate = load_tool("validate")
         self.assertEqual([], validate.validate_catalog(LIBRARY / "catalog.json"))
+
+    def test_catalog_rejects_effects_without_the_runtime_contract(self):
+        validate = load_tool("validate")
+        with tempfile.TemporaryDirectory() as temporary:
+            library = Path(temporary) / "premium-effects"
+            shutil.copytree(LIBRARY, library)
+            (library / "effects" / "metric-grid" / "effect.js").write_text("export const nope = true")
+            errors = validate.validate_catalog(library / "catalog.json")
+            self.assertIn("metric-grid: effect.js must export attach", errors)
+            self.assertIn("metric-grid: checksum mismatch", errors)
 
     def test_selection_is_deterministic(self):
         select = load_tool("select")

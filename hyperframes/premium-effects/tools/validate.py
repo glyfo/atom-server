@@ -29,8 +29,12 @@ def validate_catalog(catalog_path: Path) -> list[str]:
         if not source.is_dir(): errors.append(f"{effect_id}: source directory missing"); continue
         manifest = source / "manifest.json"
         script = source / "effect.js"
-        if not manifest.is_file() or not script.is_file(): errors.append(f"{effect_id}: required files missing"); continue
-        for path in (script, source / "effect.css"):
+        stylesheet = source / "effect.css"
+        if not manifest.is_file() or not script.is_file() or not stylesheet.is_file(): errors.append(f"{effect_id}: required files missing"); continue
+        script_text = script.read_text(encoding="utf-8")
+        if "export function attach(" not in script_text:
+            errors.append(f"{effect_id}: effect.js must export attach")
+        for path in (script, stylesheet):
             if path.is_file():
                 text = path.read_text(encoding="utf-8")
                 for token in BANNED:
@@ -38,8 +42,14 @@ def validate_catalog(catalog_path: Path) -> list[str]:
         expected = item.get("sha256")
         if not isinstance(expected, str) or not HEX.fullmatch(expected): errors.append(f"{effect_id}: missing sha256")
         elif sha256(script) != expected: errors.append(f"{effect_id}: checksum mismatch")
-        manifest_data = json.loads(manifest.read_text())
+        try:
+            manifest_data = json.loads(manifest.read_text())
+        except json.JSONDecodeError:
+            errors.append(f"{effect_id}: manifest is invalid JSON")
+            continue
         if manifest_data.get("id") != effect_id: errors.append(f"{effect_id}: manifest id mismatch")
+        if manifest_data.get("layer") != item.get("layer"): errors.append(f"{effect_id}: manifest layer mismatch")
+        if manifest_data.get("fallback") != item.get("fallback"): errors.append(f"{effect_id}: manifest fallback mismatch")
         if item.get("layer") == "transition" and not (0.15 <= float(manifest_data.get("duration_seconds", 0)) <= 0.8): errors.append(f"{effect_id}: transition duration out of bounds")
         if not manifest_data.get("fallback"): errors.append(f"{effect_id}: missing fallback")
     return errors
