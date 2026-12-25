@@ -2,10 +2,11 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
-## 0.6.16
+## 0.6.17
 
 - Adds the premium HyperFrames effects library to release artifacts, including multi-composition assembly, runtime bootstrap, project-level validation, and end-to-end contracts for effect bindings, CSS, manifests, and render roots.
 - The Windows installer now prints its successful-installation message only after the live HyperFrames probe verifies the NVIDIA renderer. A `-NoStart` invocation explicitly reports a staged installation instead.
+- Fixes the CI import formatting check so the release gate completes consistently.
 
 ## 0.6.15
 

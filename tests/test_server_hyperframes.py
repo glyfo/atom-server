@@ -7,7 +7,13 @@ from unittest.mock import patch
 
 from atom_server import hyperframes as server_hyperframes
 from atom_server import processes as server_processes
-from atom_server.hyperframes import HyperFramesServiceError, HyperFramesServiceManager, _installed_hyperframes_packages, _producer_render_body, _select_video_encoder
+from atom_server.hyperframes import (
+    HyperFramesServiceError,
+    HyperFramesServiceManager,
+    _installed_hyperframes_packages,
+    _producer_render_body,
+    _select_video_encoder,
+)
 
 
 class HyperFramesEncoderSelectionTest(unittest.TestCase):
