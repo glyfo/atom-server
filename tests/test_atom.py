@@ -1000,6 +1000,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("hyperframes-gpu-diagnostic.json", diagnostic)
         self.assertIn("if ($null -eq $reportedRaw)", diagnostic)
         self.assertIn("Write-Warning 'HyperFrames did not report an NVIDIA WebGL renderer", diagnostic)
+        self.assertIn("hyperframes-gpu-diagnostic-error.json", diagnostic)
+        self.assertIn("Chromium did not start:", diagnostic)
         self.assertNotIn("exit 2", diagnostic)
         self.assertNotIn("New-ItemProperty", diagnostic)
 

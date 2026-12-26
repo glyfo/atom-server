@@ -17,6 +17,22 @@ if (-not (Test-Path -LiteralPath $logs -PathType Container)) {
     throw "Atom logs directory was not found: $logs"
 }
 
+# `irm | iex` otherwise reduces many failures to the unhelpful command name
+# `Invoke-Expression`. Preserve the actual location and stack in a local log.
+trap {
+    $failure = [ordered]@{
+        generated_at = (Get-Date).ToUniversalTime().ToString('o')
+        message = $_.Exception.Message
+        line = $_.InvocationInfo.ScriptLineNumber
+        command = $_.InvocationInfo.Line
+        stack = $_.ScriptStackTrace
+    }
+    $failurePath = Join-Path $logs 'hyperframes-gpu-diagnostic-error.json'
+    $failure | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $failurePath -Encoding utf8
+    Write-Error ("HyperFrames GPU diagnostic failed at line {0}: {1}. Details: {2}" -f $failure.line, $failure.message, $failurePath)
+    break
+}
+
 function Resolve-HyperFramesBrowser {
     param([string]$Root)
 
@@ -78,6 +94,7 @@ document.getElementById('atom-gpu-probe').textContent = JSON.stringify(result);
     $uri = ([uri]$probeHtml).AbsoluteUri
     $arguments = @('--headless=new', '--use-gl=angle', '--use-angle=d3d11', '--force_high_performance_gpu', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-software-rasterizer', '--run-all-compositor-stages-before-draw', '--virtual-time-budget=3000', '--no-first-run', "--user-data-dir=$profile", '--dump-dom', $uri)
     $process = Start-Process -FilePath $Executable -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
+    if ($null -eq $process) { throw "Chromium did not start: $Executable" }
     $completed = $process.WaitForExit($TimeoutSeconds * 1000)
     if (-not $completed) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
     # Use statement form for compatibility with both Windows PowerShell 5.1 and PowerShell 7.
@@ -107,22 +124,24 @@ $playwright = if ($playwrightPath) { Invoke-WebGlProbe $playwrightPath 'playwrig
 
 $nvidiaSmi = Find-NvidiaSmi
 $nvidia = if ($nvidiaSmi) { (& $nvidiaSmi '--query-gpu=name,driver_version,temperature.gpu,utilization.gpu,memory.used,memory.total' '--format=csv,noheader,nounits' 2>&1 | Out-String).Trim() } else { $null }
+$hyperframesRenderer = if ($hyperframes.webgl) { [string]$hyperframes.webgl.renderer } else { $null }
+$playwrightRenderer = if ($playwright -and $playwright.webgl) { [string]$playwright.webgl.renderer } else { $null }
 $report = [ordered]@{
     schema = 'atom.hyperframes-gpu-diagnostic/v1'
     generated_at = (Get-Date).ToUniversalTime().ToString('o')
     hyperframes = $hyperframes
     playwright = $playwright
-    comparison = [ordered]@{ same_renderer = if ($playwright) { $hyperframes.webgl.renderer -eq $playwright.webgl.renderer } else { $null }; hyperframes_renderer = $hyperframes.webgl.renderer; playwright_renderer = if ($playwright) { $playwright.webgl.renderer } else { $null } }
+    comparison = [ordered]@{ same_renderer = if ($playwright) { $hyperframesRenderer -eq $playwrightRenderer } else { $null }; hyperframes_renderer = $hyperframesRenderer; playwright_renderer = $playwrightRenderer }
     nvidia_smi = $nvidia
     video_controllers = @(Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, VideoProcessor, AdapterRAM)
 }
 $reportPath = Join-Path $logs 'hyperframes-gpu-diagnostic.json'
 $logPath = Join-Path $logs 'hyperframes-gpu-diagnostic.log'
 $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding utf8
-"[$($report.generated_at)] hyperframes=$($hyperframes.path) hyperframes_renderer=$($hyperframes.webgl.renderer) playwright_renderer=$($playwright.webgl.renderer)" | Set-Content -LiteralPath $logPath -Encoding utf8
+"[$($report.generated_at)] hyperframes=$($hyperframes.path) hyperframes_renderer=$hyperframesRenderer playwright_renderer=$playwrightRenderer" | Set-Content -LiteralPath $logPath -Encoding utf8
 Write-Host "HyperFrames GPU diagnostic written to $reportPath"
 $report | ConvertTo-Json -Depth 6
-if ($hyperframes.timed_out -or -not $hyperframes.webgl -or -not $hyperframes.webgl.renderer -or $hyperframes.webgl.renderer -notmatch 'NVIDIA') {
+if ($hyperframes.timed_out -or -not $hyperframes.webgl -or -not $hyperframesRenderer -or $hyperframesRenderer -notmatch 'NVIDIA') {
     # This is a diagnostic finding, not a PowerShell execution error.  In particular,
     # do not terminate a console when the documented irm | iex invocation is used.
     Write-Warning 'HyperFrames did not report an NVIDIA WebGL renderer. Review the JSON report above before changing the installation.'
