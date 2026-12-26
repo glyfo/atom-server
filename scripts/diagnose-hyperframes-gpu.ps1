@@ -68,10 +68,8 @@ document.getElementById('result').textContent = JSON.stringify({webgl: !!gl, ven
     }
 }
 
-try {
-    if ($env:OS -ne 'Windows_NT') { throw 'Run this validator on Windows.' }
-    $hyperframes = Invoke-WebGlProbe (Find-Browser (Join-Path $AtomRoot 'browsers\hyperframes') 'HyperFrames') 'HyperFrames' $TimeoutSeconds
-    $playwrightExecutable = Find-Browser (Join-Path $AtomRoot 'browsers\playwright') 'Playwright'
-    $playwright = if ($playwrightExecutable) { Invoke-WebGlProbe $playwrightExecutable 'Playwright' $TimeoutSeconds } else { $null }
-    [ordered]@{ schema = 'atom.hyperframes-gpu-validation/v2'; hyperframes = $hyperframes; playwright = $playwright; same_renderer = if ($playwright -and $hyperframes.webgl -and $playwright.webgl) { $hyperframes.webgl.renderer -eq $playwright.webgl.renderer } else { $null } } | ConvertTo-Json -Depth 6
-}
+if ($env:OS -ne 'Windows_NT') { throw 'Run this validator on Windows.' }
+$hyperframes = Invoke-WebGlProbe (Find-Browser (Join-Path $AtomRoot 'browsers\hyperframes') 'HyperFrames') 'HyperFrames' $TimeoutSeconds
+$playwrightExecutable = Find-Browser (Join-Path $AtomRoot 'browsers\playwright') 'Playwright'
+$playwright = if ($playwrightExecutable) { Invoke-WebGlProbe $playwrightExecutable 'Playwright' $TimeoutSeconds } else { $null }
+[ordered]@{ schema = 'atom.hyperframes-gpu-validation/v2'; validator_version = $ValidatorVersion; hyperframes = $hyperframes; playwright = $playwright; same_renderer = if ($playwright -and $hyperframes.webgl -and $playwright.webgl) { $hyperframes.webgl.renderer -eq $playwright.webgl.renderer } else { $null } } | ConvertTo-Json -Depth 6

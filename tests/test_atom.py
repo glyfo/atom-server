@@ -1000,7 +1000,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("Atom HyperFrames GPU validator v$ValidatorVersion", diagnostic)
         self.assertNotIn(".Substring(", diagnostic)
         self.assertNotIn("GPU validator failed at line", diagnostic)
-        self.assertIn("GPU validator failed at line", diagnostic)
+        self.assertNotIn("\ntry {\n    if ($env:OS", diagnostic)
         self.assertNotIn("hyperframes browser path", diagnostic)
         self.assertNotIn("New-ItemProperty", diagnostic)
 
