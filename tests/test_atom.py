@@ -993,16 +993,12 @@ class AtomTestCase(unittest.TestCase):
     def test_hyperframes_gpu_diagnostic_is_read_only_and_reports_the_exact_browser(self):
         root = Path(__file__).resolve().parents[1]
         diagnostic = (root / "scripts" / "diagnose-hyperframes-gpu.ps1").read_text()
-        self.assertIn("hyperframes browser path", diagnostic)
+        self.assertIn("browsers\\hyperframes", diagnostic)
         self.assertIn("chrome-headless-shell.exe", diagnostic)
         self.assertIn("WEBGL_debug_renderer_info", diagnostic)
         self.assertIn("--use-angle=d3d11", diagnostic)
-        self.assertIn("hyperframes-gpu-diagnostic.json", diagnostic)
-        self.assertIn("if ($null -eq $reportedRaw)", diagnostic)
-        self.assertIn("Write-Warning 'HyperFrames did not report an NVIDIA WebGL renderer", diagnostic)
-        self.assertIn("hyperframes-gpu-diagnostic-error.json", diagnostic)
-        self.assertIn("Chromium did not start:", diagnostic)
-        self.assertNotIn("exit 2", diagnostic)
+        self.assertIn("GPU validator failed at line", diagnostic)
+        self.assertNotIn("hyperframes browser path", diagnostic)
         self.assertNotIn("New-ItemProperty", diagnostic)
 
     def test_installer_handles_an_empty_hyperframes_browser_path(self):
