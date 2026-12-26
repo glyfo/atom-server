@@ -5,7 +5,7 @@ param(
     [int]$TimeoutSeconds = 45
 )
 
-$ValidatorVersion = '3.0.1'
+$ValidatorVersion = '3.0.2'
 Write-Host "Atom HyperFrames GPU validator v$ValidatorVersion"
 $ErrorActionPreference = 'Stop'
 
@@ -50,16 +50,16 @@ document.getElementById('result').textContent = JSON.stringify({webgl: !!gl, ven
         if ($null -eq $process) { throw "$Label Chromium did not start." }
         $finished = $process.WaitForExit($Timeout * 1000)
         if (-not $finished) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
-        $output = if (Test-Path -LiteralPath $stdout) { [string](Get-Content -LiteralPath $stdout -Raw) } else { '' }
-        $errors = if (Test-Path -LiteralPath $stderr) { [string](Get-Content -LiteralPath $stderr -Raw) } else { '' }
+        $output = ''
+        if (Test-Path -LiteralPath $stdout) { $output = [string](Get-Content -LiteralPath $stdout -Raw) }
+        $errors = ''
+        if (Test-Path -LiteralPath $stderr) { $errors = [string](Get-Content -LiteralPath $stderr -Raw) }
         $match = [regex]::Match($output, '<pre id="result">(?<json>.*?)</pre>', [System.Text.RegularExpressions.RegexOptions]::Singleline)
         $webgl = $null
         if ($match.Success) { $webgl = $match.Groups['json'].Value | ConvertFrom-Json }
         $exitCode = $null
         if ($finished -and $null -ne $process) { $exitCode = $process.ExitCode }
-        $stderrTail = ''
-        if ($errors.Length -gt 0) { $stderrTail = $errors.Substring([Math]::Max(0, $errors.Length - 2000)) }
-        return [ordered]@{ executable = $Executable; completed = $finished; exit_code = $exitCode; webgl = $webgl; stderr_tail = $stderrTail }
+        return [ordered]@{ executable = $Executable; completed = $finished; exit_code = $exitCode; webgl = $webgl; stderr = $errors }
     } finally {
         Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
     }

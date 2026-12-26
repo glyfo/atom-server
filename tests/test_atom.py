@@ -998,6 +998,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("WEBGL_debug_renderer_info", diagnostic)
         self.assertIn("--use-angle=d3d11", diagnostic)
         self.assertIn("Atom HyperFrames GPU validator v$ValidatorVersion", diagnostic)
+        self.assertNotIn(".Substring(", diagnostic)
         self.assertIn("GPU validator failed at line", diagnostic)
         self.assertNotIn("hyperframes browser path", diagnostic)
         self.assertNotIn("New-ItemProperty", diagnostic)
