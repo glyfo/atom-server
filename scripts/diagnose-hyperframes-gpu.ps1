@@ -26,7 +26,8 @@ function Resolve-HyperFramesBrowser {
     $npx = if ($node) { Join-Path $node.Directory.FullName 'npx.cmd' } else { $null }
     $hyperframes = Join-Path $Root 'hyperframes'
     if ($npx -and (Test-Path -LiteralPath $npx) -and (Test-Path -LiteralPath $hyperframes)) {
-        $reported = ((& $npx --prefix $hyperframes --no-install hyperframes browser path 2>$null | Select-Object -Last 1) -as [string]).Trim()
+        $reportedRaw = & $npx --prefix $hyperframes --no-install hyperframes browser path 2>$null | Select-Object -Last 1
+        $reported = if ($null -eq $reportedRaw) { '' } else { ([string]$reportedRaw).Trim() }
         if ($reported -and (Test-Path -LiteralPath $reported -PathType Leaf)) { return (Resolve-Path -LiteralPath $reported).Path }
     }
     $fallback = Get-ChildItem -LiteralPath (Join-Path $Root 'browsers\hyperframes') -Recurse -File -ErrorAction SilentlyContinue |
@@ -79,8 +80,8 @@ document.getElementById('atom-gpu-probe').textContent = JSON.stringify(result);
     $process = Start-Process -FilePath $Executable -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
     $completed = $process.WaitForExit($TimeoutSeconds * 1000)
     if (-not $completed) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
-    $output = if (Test-Path -LiteralPath $stdout) { Get-Content -LiteralPath $stdout -Raw } else { '' }
-    $errorOutput = if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Raw } else { '' }
+    $output = [string](if (Test-Path -LiteralPath $stdout) { Get-Content -LiteralPath $stdout -Raw } else { '' })
+    $errorOutput = [string](if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Raw } else { '' })
     $match = [regex]::Match($output, '<pre id="atom-gpu-probe">(?<json>.*?)</pre>', [System.Text.RegularExpressions.RegexOptions]::Singleline)
     $webgl = $null
     if ($match.Success) { try { $webgl = $match.Groups['json'].Value | ConvertFrom-Json } catch {} }
