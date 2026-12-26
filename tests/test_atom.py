@@ -990,6 +990,16 @@ class AtomTestCase(unittest.TestCase):
         for name in ("package.json", "package-lock.json", "server.mjs"):
             self.assertTrue((root / "hyperframes" / name).is_file(), name)
 
+    def test_hyperframes_gpu_diagnostic_is_read_only_and_reports_the_exact_browser(self):
+        root = Path(__file__).resolve().parents[1]
+        diagnostic = (root / "scripts" / "diagnose-hyperframes-gpu.ps1").read_text()
+        self.assertIn("hyperframes browser path", diagnostic)
+        self.assertIn("chrome-headless-shell.exe", diagnostic)
+        self.assertIn("WEBGL_debug_renderer_info", diagnostic)
+        self.assertIn("--use-angle=d3d11", diagnostic)
+        self.assertIn("hyperframes-gpu-diagnostic.json", diagnostic)
+        self.assertNotIn("New-ItemProperty", diagnostic)
+
     def test_llama_tuning_only_uses_flags_supported_by_pinned_help(self):
         profile = {"context_size": 8192, "parallel": 1, "flash_attention": "on", "cache_type_k": "q8_0", "cache_type_v": "q8_0", "mmproj_offload": False}
         help_text = "--ctx-size --parallel --flash-attn --cache-type-k --cache-type-v --fit --fit-target --no-mmproj-offload -lv"
