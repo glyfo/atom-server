@@ -337,8 +337,8 @@ if ($NoStart) {
     $installedStatus = (& $launcher status | ConvertFrom-Json)
     $gpuProvider = $installedStatus.services.hyperframes.providers.'remote.gpu'
     if ($gpuProvider.status -ne "ready" -or [string]$gpuProvider.browser_renderer -notmatch 'NVIDIA') {
-        & $launcher stop | Out-Null
-        throw "Atom Server installation refused to continue because HyperFrames did not verify the NVIDIA renderer. Windows must assign '$hyperframesHeadlessShell' to the high-performance GPU before Atom can start."
+        Write-Warning "Atom Server is installed and running, but HyperFrames did not verify the NVIDIA renderer. remote.gpu remains unavailable; Atom will never fall back to CPU for a GPU render. Inspect logs\\hyperframes-gpu.log and run atom status after Windows assigns '$hyperframesHeadlessShell' to the high-performance GPU."
+        throw "Atom Server installed with remote.gpu unavailable. The server remains running for diagnostics."
     }
     Write-Host "Atom server $($Version -replace '^v', '') is installed and HyperFrames NVIDIA rendering is verified."
 }

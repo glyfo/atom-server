@@ -971,13 +971,12 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn('$graphicsBrowsers = Join-Path $workspace "browsers\\playwright"', installer)
         self.assertIn('$hyperframesCache = Join-Path $workspace "browsers\\hyperframes"', installer)
         self.assertNotIn('Join-Path $env:USERPROFILE ".cache\\hyperframes"', installer)
-        self.assertIn("installation refused to continue because HyperFrames did not verify the NVIDIA renderer", installer)
+        self.assertIn("Atom Server is installed and running, but HyperFrames did not verify the NVIDIA renderer", installer)
+        self.assertIn("remote.gpu remains unavailable", installer)
+        self.assertIn("The server remains running for diagnostics.", installer)
+        self.assertNotIn("& $launcher stop | Out-Null", installer)
         self.assertIn("is staged without starting", installer)
         self.assertIn("is installed and HyperFrames NVIDIA rendering is verified", installer)
-        self.assertGreater(
-            installer.index("is installed and HyperFrames NVIDIA rendering is verified"),
-            installer.index("installation refused to continue because HyperFrames did not verify the NVIDIA renderer"),
-        )
         self.assertIn("premium-effects", installer)
         self.assertIn("autobuild-2026-12-25-12-42/ffmpeg-N-130772-g8f210b5753-win64-lgpl.zip", installer)
         self.assertIn("b4dccdfcd207271858b0362191e8c17f19e3490c07c3d7668dc041f11f8f4de8", installer)
