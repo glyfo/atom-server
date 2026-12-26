@@ -44,22 +44,27 @@ function Read-GpuPreference {
     try { return Get-ItemPropertyValue -Path $key -Name $Executable -ErrorAction Stop } catch { return $null }
 }
 
-function Find-NvidiaSmi {
-    $command = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
-    if ($command) { return $command.Source }
-    $candidate = Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'
-    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+function Resolve-PlaywrightBrowser {
+    param([string]$Root)
+
+    $browser = Get-ChildItem -LiteralPath (Join-Path $Root 'browsers\playwright') -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Name -in @('chrome.exe', 'chrome-headless-shell.exe', 'headless_shell.exe') } |
+        Sort-Object LastWriteTimeUtc -Descending |
+        Select-Object -First 1
+    if ($browser) { return $browser.FullName }
     return $null
 }
 
-$chrome = Resolve-HyperFramesBrowser $AtomRoot
-$probeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('atom-hyperframes-gpu-' + [guid]::NewGuid().ToString('N'))
-$null = New-Item -ItemType Directory -Path $probeRoot -Force
-$probeHtml = Join-Path $probeRoot 'probe.html'
-$stdout = Join-Path $probeRoot 'stdout.txt'
-$stderr = Join-Path $probeRoot 'stderr.txt'
-$profile = Join-Path $probeRoot 'profile'
-$html = @'
+function Invoke-WebGlProbe {
+    param([string]$Executable, [string]$Name)
+
+    $probeRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("atom-gpu-$Name-" + [guid]::NewGuid().ToString('N'))
+    $null = New-Item -ItemType Directory -Path $probeRoot -Force
+    $probeHtml = Join-Path $probeRoot 'probe.html'
+    $stdout = Join-Path $probeRoot 'stdout.txt'
+    $stderr = Join-Path $probeRoot 'stderr.txt'
+    $profile = Join-Path $probeRoot 'profile'
+    $html = @'
 <!doctype html><meta charset="utf-8"><pre id="atom-gpu-probe">pending</pre><script>
 const canvas = document.createElement('canvas');
 const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
@@ -68,35 +73,49 @@ const result = { webgl: !!gl, vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_
 document.getElementById('atom-gpu-probe').textContent = JSON.stringify(result);
 </script>
 '@
-Set-Content -LiteralPath $probeHtml -Value $html -Encoding utf8
-$uri = ([uri]$probeHtml).AbsoluteUri
-$arguments = @('--headless=new', '--use-gl=angle', '--use-angle=d3d11', '--force_high_performance_gpu', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-software-rasterizer', '--run-all-compositor-stages-before-draw', '--virtual-time-budget=3000', '--no-first-run', "--user-data-dir=$profile", '--dump-dom', $uri)
-$process = Start-Process -FilePath $chrome -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
-$completed = $process.WaitForExit($TimeoutSeconds * 1000)
-if (-not $completed) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
-$output = if (Test-Path -LiteralPath $stdout) { Get-Content -LiteralPath $stdout -Raw } else { '' }
-$errorOutput = if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Raw } else { '' }
-$match = [regex]::Match($output, '<pre id="atom-gpu-probe">(?<json>.*?)</pre>', [System.Text.RegularExpressions.RegexOptions]::Singleline)
-$webgl = $null
-if ($match.Success) { try { $webgl = $match.Groups['json'].Value | ConvertFrom-Json } catch {} }
+    Set-Content -LiteralPath $probeHtml -Value $html -Encoding utf8
+    $uri = ([uri]$probeHtml).AbsoluteUri
+    $arguments = @('--headless=new', '--use-gl=angle', '--use-angle=d3d11', '--force_high_performance_gpu', '--enable-webgl', '--ignore-gpu-blocklist', '--disable-software-rasterizer', '--run-all-compositor-stages-before-draw', '--virtual-time-budget=3000', '--no-first-run', "--user-data-dir=$profile", '--dump-dom', $uri)
+    $process = Start-Process -FilePath $Executable -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
+    $completed = $process.WaitForExit($TimeoutSeconds * 1000)
+    if (-not $completed) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
+    $output = if (Test-Path -LiteralPath $stdout) { Get-Content -LiteralPath $stdout -Raw } else { '' }
+    $errorOutput = if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Raw } else { '' }
+    $match = [regex]::Match($output, '<pre id="atom-gpu-probe">(?<json>.*?)</pre>', [System.Text.RegularExpressions.RegexOptions]::Singleline)
+    $webgl = $null
+    if ($match.Success) { try { $webgl = $match.Groups['json'].Value | ConvertFrom-Json } catch {} }
+    $result = [ordered]@{ path = $Executable; gpu_preference = (Read-GpuPreference $Executable); exit_code = if ($completed) { $process.ExitCode } else { $null }; timed_out = -not $completed; arguments = $arguments; webgl = $webgl; stdout_tail = $output.Substring([Math]::Max(0, $output.Length - 4000)); stderr_tail = $errorOutput.Substring([Math]::Max(0, $errorOutput.Length - 4000)) }
+    Remove-Item -LiteralPath $probeRoot -Recurse -Force -ErrorAction SilentlyContinue
+    return $result
+}
+
+function Find-NvidiaSmi {
+    $command = Get-Command nvidia-smi.exe -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    $candidate = Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    return $null
+}
+
+$hyperframes = Invoke-WebGlProbe (Resolve-HyperFramesBrowser $AtomRoot) 'hyperframes'
+$playwrightPath = Resolve-PlaywrightBrowser $AtomRoot
+$playwright = if ($playwrightPath) { Invoke-WebGlProbe $playwrightPath 'playwright' } else { $null }
 
 $nvidiaSmi = Find-NvidiaSmi
 $nvidia = if ($nvidiaSmi) { (& $nvidiaSmi '--query-gpu=name,driver_version,temperature.gpu,utilization.gpu,memory.used,memory.total' '--format=csv,noheader,nounits' 2>&1 | Out-String).Trim() } else { $null }
 $report = [ordered]@{
     schema = 'atom.hyperframes-gpu-diagnostic/v1'
     generated_at = (Get-Date).ToUniversalTime().ToString('o')
-    chrome = [ordered]@{ path = $chrome; gpu_preference = (Read-GpuPreference $chrome); exit_code = if ($completed) { $process.ExitCode } else { $null }; timed_out = -not $completed; arguments = $arguments }
-    webgl = $webgl
+    hyperframes = $hyperframes
+    playwright = $playwright
+    comparison = [ordered]@{ same_renderer = if ($playwright) { $hyperframes.webgl.renderer -eq $playwright.webgl.renderer } else { $null }; hyperframes_renderer = $hyperframes.webgl.renderer; playwright_renderer = if ($playwright) { $playwright.webgl.renderer } else { $null } }
     nvidia_smi = $nvidia
     video_controllers = @(Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, VideoProcessor, AdapterRAM)
-    stdout_tail = $output.Substring([Math]::Max(0, $output.Length - 4000))
-    stderr_tail = $errorOutput.Substring([Math]::Max(0, $errorOutput.Length - 4000))
 }
 $reportPath = Join-Path $logs 'hyperframes-gpu-diagnostic.json'
 $logPath = Join-Path $logs 'hyperframes-gpu-diagnostic.log'
 $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encoding utf8
-"[$($report.generated_at)] chrome=$chrome timed_out=$(-not $completed) exit_code=$($report.chrome.exit_code) renderer=$($webgl.renderer) preference=$($report.chrome.gpu_preference)" | Set-Content -LiteralPath $logPath -Encoding utf8
-Remove-Item -LiteralPath $probeRoot -Recurse -Force -ErrorAction SilentlyContinue
+"[$($report.generated_at)] hyperframes=$($hyperframes.path) hyperframes_renderer=$($hyperframes.webgl.renderer) playwright_renderer=$($playwright.webgl.renderer)" | Set-Content -LiteralPath $logPath -Encoding utf8
 Write-Host "HyperFrames GPU diagnostic written to $reportPath"
 $report | ConvertTo-Json -Depth 6
-if (-not $completed -or -not $webgl -or -not $webgl.renderer -or $webgl.renderer -notmatch 'NVIDIA') { exit 2 }
+if ($hyperframes.timed_out -or -not $hyperframes.webgl -or -not $hyperframes.webgl.renderer -or $hyperframes.webgl.renderer -notmatch 'NVIDIA') { exit 2 }
