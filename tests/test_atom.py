@@ -999,6 +999,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("--use-angle=d3d11", diagnostic)
         self.assertIn("hyperframes-gpu-diagnostic.json", diagnostic)
         self.assertIn("if ($null -eq $reportedRaw)", diagnostic)
+        self.assertIn("Write-Warning 'HyperFrames did not report an NVIDIA WebGL renderer", diagnostic)
+        self.assertNotIn("exit 2", diagnostic)
         self.assertNotIn("New-ItemProperty", diagnostic)
 
     def test_llama_tuning_only_uses_flags_supported_by_pinned_help(self):

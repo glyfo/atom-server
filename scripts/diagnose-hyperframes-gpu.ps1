@@ -80,8 +80,11 @@ document.getElementById('atom-gpu-probe').textContent = JSON.stringify(result);
     $process = Start-Process -FilePath $Executable -ArgumentList $arguments -RedirectStandardOutput $stdout -RedirectStandardError $stderr -PassThru -NoNewWindow
     $completed = $process.WaitForExit($TimeoutSeconds * 1000)
     if (-not $completed) { Stop-Process -Id $process.Id -Force; $process.WaitForExit() }
-    $output = [string](if (Test-Path -LiteralPath $stdout) { Get-Content -LiteralPath $stdout -Raw } else { '' })
-    $errorOutput = [string](if (Test-Path -LiteralPath $stderr) { Get-Content -LiteralPath $stderr -Raw } else { '' })
+    # Use statement form for compatibility with both Windows PowerShell 5.1 and PowerShell 7.
+    $output = ''
+    if (Test-Path -LiteralPath $stdout) { $output = [string](Get-Content -LiteralPath $stdout -Raw) }
+    $errorOutput = ''
+    if (Test-Path -LiteralPath $stderr) { $errorOutput = [string](Get-Content -LiteralPath $stderr -Raw) }
     $match = [regex]::Match($output, '<pre id="atom-gpu-probe">(?<json>.*?)</pre>', [System.Text.RegularExpressions.RegexOptions]::Singleline)
     $webgl = $null
     if ($match.Success) { try { $webgl = $match.Groups['json'].Value | ConvertFrom-Json } catch {} }
@@ -119,4 +122,8 @@ $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $reportPath -Encodi
 "[$($report.generated_at)] hyperframes=$($hyperframes.path) hyperframes_renderer=$($hyperframes.webgl.renderer) playwright_renderer=$($playwright.webgl.renderer)" | Set-Content -LiteralPath $logPath -Encoding utf8
 Write-Host "HyperFrames GPU diagnostic written to $reportPath"
 $report | ConvertTo-Json -Depth 6
-if ($hyperframes.timed_out -or -not $hyperframes.webgl -or -not $hyperframes.webgl.renderer -or $hyperframes.webgl.renderer -notmatch 'NVIDIA') { exit 2 }
+if ($hyperframes.timed_out -or -not $hyperframes.webgl -or -not $hyperframes.webgl.renderer -or $hyperframes.webgl.renderer -notmatch 'NVIDIA') {
+    # This is a diagnostic finding, not a PowerShell execution error.  In particular,
+    # do not terminate a console when the documented irm | iex invocation is used.
+    Write-Warning 'HyperFrames did not report an NVIDIA WebGL renderer. Review the JSON report above before changing the installation.'
+}
