@@ -999,6 +999,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("--use-angle=d3d11", diagnostic)
         self.assertIn("Atom HyperFrames GPU validator v$ValidatorVersion", diagnostic)
         self.assertNotIn(".Substring(", diagnostic)
+        self.assertNotIn("try {", diagnostic)
         self.assertNotIn("GPU validator failed at line", diagnostic)
         self.assertNotIn("\ntry {\n    if ($env:OS", diagnostic)
         self.assertNotIn("hyperframes browser path", diagnostic)

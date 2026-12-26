@@ -5,7 +5,7 @@ param(
     [int]$TimeoutSeconds = 45
 )
 
-$ValidatorVersion = '3.0.3'
+$ValidatorVersion = '3.0.4'
 Write-Host "Atom HyperFrames GPU validator v$ValidatorVersion"
 $ErrorActionPreference = 'Stop'
 
@@ -33,7 +33,6 @@ function Invoke-WebGlProbe {
     if (-not $Executable -or -not (Test-Path -LiteralPath $Executable -PathType Leaf)) { throw "$Label executable was not found: $Executable" }
     $directory = Join-Path ([System.IO.Path]::GetTempPath()) ("atom-gpu-" + [guid]::NewGuid().ToString('N'))
     $null = New-Item -ItemType Directory -Path $directory -Force
-    try {
         $page = Join-Path $directory 'probe.html'
         $stdout = Join-Path $directory 'stdout.txt'
         $stderr = Join-Path $directory 'stderr.txt'
@@ -62,10 +61,9 @@ document.getElementById('result').textContent = JSON.stringify({webgl: !!gl, ven
         if ($match.Success) { $webgl = $match.Groups['json'].Value | ConvertFrom-Json }
         $exitCode = $null
         if ($finished -and $null -ne $process) { $exitCode = $process.ExitCode }
-        return [ordered]@{ executable = $Executable; completed = $finished; exit_code = $exitCode; webgl = $webgl; stderr = $errors }
-    } finally {
+        $result = [ordered]@{ executable = $Executable; completed = $finished; exit_code = $exitCode; webgl = $webgl; stderr = $errors }
         Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
-    }
+        return $result
 }
 
 if ($env:OS -ne 'Windows_NT') { throw 'Run this validator on Windows.' }
