@@ -3,9 +3,12 @@
 // Copyright 2026 GLYFO LABS LLC
 
 import { startServer } from "@hyperframes/producer";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { probedHardwareGpu, resolveBrowserGpuMode } from "@hyperframes/engine";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { resolveBrowserGpuMode } from "@hyperframes/engine";
 
 const RUNTIME_PACKAGES = ["@hyperframes/producer", "@hyperframes/engine", "hyperframes"];
 const expectedVersion = process.env.ATOM_HYPERFRAMES_VERSION;
@@ -58,6 +61,41 @@ function writeJson(path, value) {
   writeFileSync(path, JSON.stringify(value));
 }
 
+function probeAtomChromiumGpu() {
+  const executable = process.env.PRODUCER_HEADLESS_SHELL_PATH;
+  if (!executable || !existsSync(executable)) {
+    throw new Error("Atom did not provide an existing PRODUCER_HEADLESS_SHELL_PATH for the HyperFrames GPU check");
+  }
+  const probeDir = mkdtempSync(join(tmpdir(), "atom-hyperframes-gpu-"));
+  try {
+    const htmlPath = join(probeDir, "probe.html");
+    const profilePath = join(probeDir, "profile");
+    writeFileSync(htmlPath, `<!doctype html><pre id="atom-gpu-probe">pending</pre><script>
+const canvas = document.createElement("canvas");
+const gl = canvas.getContext("webgl2") || canvas.getContext("webgl");
+const ext = gl && gl.getExtension("WEBGL_debug_renderer_info");
+document.getElementById("atom-gpu-probe").textContent = JSON.stringify({webgl: !!gl, vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : null, renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null});
+</script>`);
+    const args = [
+      "--headless=new", "--use-gl=angle", "--use-angle=d3d11", "--force_high_performance_gpu",
+      "--enable-webgl", "--ignore-gpu-blocklist", "--disable-software-rasterizer", "--no-first-run",
+      `--user-data-dir=${profilePath}`, "--dump-dom", pathToFileURL(htmlPath).href,
+    ];
+    const result = spawnSync(executable, args, { encoding: "utf8", timeout: 45000, windowsHide: true });
+    if (result.error) throw new Error(`Atom Chromium WebGL probe failed: ${result.error.message}`);
+    const match = /<pre id="atom-gpu-probe">([\s\S]*?)<\/pre>/.exec(result.stdout || "");
+    if (!match) throw new Error(`Atom Chromium WebGL probe returned no result (exit ${result.status ?? "unknown"}): ${(result.stderr || "").slice(-2000)}`);
+    let report;
+    try { report = JSON.parse(match[1]); } catch (error) { throw new Error(`Atom Chromium WebGL probe returned invalid JSON: ${error.message}`); }
+    if (!report.webgl || typeof report.renderer !== "string" || !report.renderer) {
+      throw new Error(`Atom Chromium did not expose a WebGL renderer: ${JSON.stringify(report)}`);
+    }
+    return report.renderer;
+  } finally {
+    rmSync(probeDir, { recursive: true, force: true });
+  }
+}
+
 if (process.argv.includes("--check")) {
   console.log(JSON.stringify(runtimeInfo(), null, 2));
   process.exit(0);
@@ -89,7 +127,7 @@ async function main() {
     if (!gpuReportPath) throw new Error("Atom HyperFrames GPU report path is missing");
     rmSync(gpuReportPath, { force: true });
     await resolveBrowserGpuMode("hardware");
-    const renderer = await probedHardwareGpu();
+    const renderer = probeAtomChromiumGpu();
     if (!renderer) throw new Error("HyperFrames Chromium did not confirm hardware WebGL; remote.gpu is unavailable");
     if (!isRequiredGpuRenderer(renderer)) {
       throw new Error(`HyperFrames Chromium selected '${renderer}', but remote.gpu requires ${requiredGpuVendor || "the configured"} GPU. Configure the exact chrome-headless-shell.exe for Windows high performance and restart Atom Server.`);
