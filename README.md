@@ -76,7 +76,7 @@ The installer installs the exact `package-lock.json` and does not edit files ins
 If `remote.gpu` is unavailable while the node is otherwise running, run the read-only diagnostic below on the Windows node:
 
 ```powershell
-$p = Join-Path $env:TEMP 'atom-hyperframes-gpu-diagnostic.ps1'; irm https://raw.githubusercontent.com/glyfo/atom-server/main/scripts/diagnose-hyperframes-gpu.ps1 -OutFile $p; & $p
+irm https://raw.githubusercontent.com/glyfo/atom-server/main/scripts/diagnose-hyperframes-gpu.ps1 | iex
 ```
 
 It resolves the exact HyperFrames Chromium executable and compares its WebGL renderer with Atom's Playwright Chromium using the same GPU flags. The report is printed and saved at `%LOCALAPPDATA%\Atom\logs\hyperframes-gpu-diagnostic.json`. It does not change Windows graphics preferences, drivers, browser caches, or the Atom installation.

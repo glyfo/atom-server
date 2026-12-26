@@ -53,7 +53,11 @@ document.getElementById('result').textContent = JSON.stringify({webgl: !!gl, ven
         $match = [regex]::Match($output, '<pre id="result">(?<json>.*?)</pre>', [System.Text.RegularExpressions.RegexOptions]::Singleline)
         $webgl = $null
         if ($match.Success) { $webgl = $match.Groups['json'].Value | ConvertFrom-Json }
-        return [ordered]@{ executable = $Executable; completed = $finished; exit_code = if ($finished) { $process.ExitCode } else { $null }; webgl = $webgl; stderr_tail = $errors.Substring([Math]::Max(0, $errors.Length - 2000)) }
+        $exitCode = $null
+        if ($finished -and $null -ne $process) { $exitCode = $process.ExitCode }
+        $stderrTail = ''
+        if ($errors.Length -gt 0) { $stderrTail = $errors.Substring([Math]::Max(0, $errors.Length - 2000)) }
+        return [ordered]@{ executable = $Executable; completed = $finished; exit_code = $exitCode; webgl = $webgl; stderr_tail = $stderrTail }
     } finally {
         Remove-Item -LiteralPath $directory -Recurse -Force -ErrorAction SilentlyContinue
     }
