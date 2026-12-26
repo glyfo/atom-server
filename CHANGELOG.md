@@ -2,6 +2,11 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.22
+
+- Prints the resolved Atom Server version as soon as installation begins, before downloading or starting services.
+- Waits for the live HyperFrames `remote.gpu` provider to finish startup verification before deciding installation success. A transient initial status no longer aborts installation while the NVIDIA probe is still starting; a final failure includes the last observed provider reason.
+
 ## 0.6.21
 
 - Validates the HyperFrames GPU provider with the exact `PRODUCER_HEADLESS_SHELL_PATH` executable and the same ANGLE/D3D11 WebGL probe confirmed on the RTX 5060 node. Startup reports the detected renderer or a concrete probe failure instead of relying on HyperFrames' separate GPU probe path.

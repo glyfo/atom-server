@@ -14,6 +14,8 @@ if ($Version -eq "latest") {
     $Version = (Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/glyfo/atom-server/releases/latest").tag_name
     if (-not $Version) { throw "Could not find the latest Atom Server release." }
 }
+$displayVersion = $Version -replace '^v', ''
+Write-Host "Installing Atom Server $displayVersion"
 if (-not $IsWindows -and $env:OS -ne "Windows_NT") {
     throw "Atom supports Windows. Run this installer in Windows PowerShell or PowerShell on Windows."
 }
@@ -333,13 +335,26 @@ Remove-Item -Recurse -Force $releaseRoot
 if ($NoStart) {
     Write-Host "Atom server $($Version -replace '^v', '') is staged without starting. Run: atom start"
 } else {
+    Write-Host "Starting Atom Server $displayVersion and verifying HyperFrames NVIDIA rendering..."
     & $launcher start
     if ($LASTEXITCODE -ne 0) { throw "Atom Server did not start after installation." }
-    $installedStatus = (& $launcher status | ConvertFrom-Json)
-    $gpuProvider = $installedStatus.services.hyperframes.providers.'remote.gpu'
-    if ($gpuProvider.status -ne "ready" -or [string]$gpuProvider.browser_renderer -notmatch 'NVIDIA') {
-        Write-Warning "Atom Server is installed and running, but HyperFrames did not verify the NVIDIA renderer. remote.gpu remains unavailable; Atom will never fall back to CPU for a GPU render. Inspect logs\\hyperframes-gpu.log and run atom status after Windows assigns '$hyperframesHeadlessShell' to the high-performance GPU."
-        throw "Atom Server installed with remote.gpu unavailable. The server remains running for diagnostics."
+    $installedStatus = $null
+    $gpuProvider = $null
+    for ($attempt = 1; $attempt -le 12; $attempt++) {
+        try {
+            $statusOutput = & $launcher status 2>&1
+            if ($LASTEXITCODE -eq 0) { $installedStatus = $statusOutput | ConvertFrom-Json }
+            $gpuProvider = $installedStatus.services.hyperframes.providers.'remote.gpu'
+            if ($gpuProvider.status -eq "ready" -and [string]$gpuProvider.browser_renderer -match 'NVIDIA') { break }
+        } catch {
+            $gpuProvider = $null
+        }
+        if ($attempt -lt 12) { Start-Sleep -Seconds 5 }
     }
-    Write-Host "Atom server $($Version -replace '^v', '') is installed and HyperFrames NVIDIA rendering is verified."
+    if ($gpuProvider.status -ne "ready" -or [string]$gpuProvider.browser_renderer -notmatch 'NVIDIA') {
+        $gpuReason = if ($gpuProvider -and $gpuProvider.reason) { [string]$gpuProvider.reason } else { "No ready NVIDIA provider status was returned after 12 checks." }
+        Write-Warning "Atom Server $displayVersion is installed and running, but remote.gpu did not verify NVIDIA. Last status: $gpuReason. Inspect logs\\hyperframes-gpu.log."
+        throw "Atom Server $displayVersion installed; remote.gpu remains unavailable: $gpuReason"
+    }
+    Write-Host "Atom Server $displayVersion is installed; HyperFrames NVIDIA rendering is verified."
 }
