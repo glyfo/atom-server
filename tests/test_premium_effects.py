@@ -45,6 +45,21 @@ class PremiumEffectsTests(unittest.TestCase):
         plan = select.select_effects({"id": "proof-1", "role": "proof", "composition_id": "scene-proof"}, project_id="canary")
         self.assertEqual("scene-proof", plan["composition_id"])
 
+    def test_project_selection_honors_effect_caps_with_catalog_fallbacks(self):
+        select = load_tool("select")
+        scenes = [{"id": f"proof-{index}", "role": "proof", "composition_id": f"proof-{index}"} for index in range(5)]
+        plans = select.select_project(scenes, project_id="campaign")
+        self.assertEqual(["metric-grid", "metric-grid", "caption-keyword", "caption-keyword", ""], [plan["effects"][0] if plan["effects"] else "" for plan in plans])
+        self.assertEqual(["whip-pan", "whip-pan", "cinematic-zoom", "cinematic-zoom", None], [plan.get("transition_out") for plan in plans])
+        assemble = load_tool("assemble")
+        validate_project = load_tool("validate_project")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            roots = "".join(f'<main data-composition-id="proof-{index}" data-duration="2"></main>' for index in range(5))
+            (project / "index.html").write_text(f"<html><body>{roots}</body></html>")
+            assemble.assemble(LIBRARY, project, plans)
+            self.assertEqual([], validate_project.validate_project(project))
+
     def test_assembler_vendors_only_selected_effects(self):
         assemble = load_tool("assemble")
         with tempfile.TemporaryDirectory() as temporary:
@@ -61,6 +76,7 @@ class PremiumEffectsTests(unittest.TestCase):
             self.assertIn('window.__timelines[compositionId] = timeline', bootstrap)
             self.assertIn('attach0', bootstrap)
             self.assertIn('attach1', bootstrap)
+            self.assertIn('Math.max(0, duration - transitionDuration)', bootstrap)
 
     def test_assembler_is_repeatable_and_replaces_legacy_tags(self):
         assemble = load_tool("assemble")
@@ -77,6 +93,7 @@ class PremiumEffectsTests(unittest.TestCase):
             self.assertIn("kinetic-headline/effect.css", html)
             self.assertIn("gsap@3.15.0/dist/gsap.min.js", html)
             self.assertIn("premium-effects/bootstrap.js", html)
+            self.assertFalse((project / "premium-effects" / "metric-grid").exists())
 
     def test_assembler_binds_each_plan_to_its_composition(self):
         assemble = load_tool("assemble")
@@ -106,7 +123,10 @@ class PremiumEffectsTests(unittest.TestCase):
                 {"composition_id": "proof", "effects": ["metric-grid"], "transition_out": "whip-pan"},
             ])
             result = subprocess.run(["node", str(runtime), str(project / "premium-effects" / "bootstrap.js")], check=True, capture_output=True, text=True)
-            self.assertEqual(["hook", "proof"], [item["compositionId"] for item in json.loads(result.stdout)["bindings"]])
+            payload = json.loads(result.stdout)
+            self.assertEqual(["hook", "proof"], [item["compositionId"] for item in payload["bindings"]])
+            self.assertIn(1.7, payload["starts"])
+            self.assertIn(1.75, payload["starts"])
 
     def test_assembler_rejects_ambiguous_or_malformed_plan_bindings(self):
         assemble = load_tool("assemble")
@@ -120,6 +140,33 @@ class PremiumEffectsTests(unittest.TestCase):
                 ])
             with self.assertRaisesRegex(ValueError, "transition_out"):
                 assemble.assemble(LIBRARY, project, {"effects": ["metric-grid"], "transition_out": 1})
+
+    def test_assembler_rejects_invalid_plan_without_modifying_project(self):
+        assemble = load_tool("assemble")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            index = project / "index.html"
+            index.write_text('<html><body><main data-composition-id="proof"></main></body></html>')
+            with self.assertRaisesRegex(ValueError, "unknown effect"):
+                assemble.assemble(LIBRARY, project, {"composition_id": "proof", "effects": ["unknown"]})
+            self.assertEqual('<html><body><main data-composition-id="proof"></main></body></html>', index.read_text())
+            self.assertFalse((project / "premium-effects").exists())
+            with self.assertRaisesRegex(ValueError, "missing composition"):
+                assemble.assemble(LIBRARY, project, {"composition_id": "missing", "effects": ["metric-grid"]})
+            self.assertFalse((project / "premium-effects").exists())
+
+    def test_preflight_requires_complete_file_manifest(self):
+        assemble = load_tool("assemble")
+        validate_project = load_tool("validate_project")
+        with tempfile.TemporaryDirectory() as temporary:
+            project = Path(temporary)
+            (project / "index.html").write_text('<html><body><main data-composition-id="proof"></main></body></html>')
+            assemble.assemble(LIBRARY, project, {"composition_id": "proof", "effects": ["metric-grid"]})
+            manifest_path = project / "premium-effects-manifest.json"
+            manifest = json.loads(manifest_path.read_text())
+            manifest["files"] = [record for record in manifest["files"] if record["path"] != "premium-effects/metric-grid/effect.js"]
+            manifest_path.write_text(json.dumps(manifest))
+            self.assertIn("manifest does not track required assembled file: premium-effects/metric-grid/effect.js", validate_project.validate_project(project))
 
     def test_assembled_project_is_preflight_validated_and_tampering_is_detected(self):
         assemble = load_tool("assemble")

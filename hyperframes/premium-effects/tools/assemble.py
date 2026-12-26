@@ -3,9 +3,10 @@
 from __future__ import annotations
 import hashlib
 import json
+import math
 import re
 import shutil
-import sys
+import argparse
 from pathlib import Path
 
 def digest(path: Path) -> str: return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -13,7 +14,7 @@ def digest(path: Path) -> str: return hashlib.sha256(path.read_bytes()).hexdiges
 INTEGRATION_START = "<!-- atom-premium-effects:start -->"
 INTEGRATION_END = "<!-- atom-premium-effects:end -->"
 
-def bootstrap_source(selected: list[str], plans: list[dict]) -> str:
+def bootstrap_source(selected: list[str], plans: list[dict], transition_durations: dict[str, float]) -> str:
     """Emit the browser-side adapter that fulfills HyperFrames' timeline contract."""
     imports = "\n".join(
         f'import {{ attach as attach{index} }} from "./{effect_id}/effect.js";'
@@ -25,6 +26,7 @@ def bootstrap_source(selected: list[str], plans: list[dict]) -> str:
 
 const effects = new Map([{attachers}].map((effect) => [effect.id, effect]));
 const plans = {json.dumps(plans, separators=(",", ":"))};
+const transitionDurations = {json.dumps(transition_durations, separators=(",", ":"))};
 
 function finiteDuration(root) {{
   const raw = Number(root.dataset.duration || root.dataset.durationSeconds || 0);
@@ -60,10 +62,16 @@ function install() {{
     const timeline = window.__timelines[compositionId] || window.gsap.timeline({{ paused: true }});
     const duration = finiteDuration(root);
     const ids = effectIds(plan);
-    for (const effectId of ids) {{
+    for (const effectId of plan.effects || []) {{
       const effect = effects.get(effectId);
       if (!effect) throw new Error(`Premium effect '${{effectId}}' was not assembled`);
       effect.attach({{ root, timeline, start: 0, duration: duration || 1 }});
+    }}
+    if (plan.transition_out) {{
+      const effect = effects.get(plan.transition_out);
+      if (!effect) throw new Error(`Premium effect '${{plan.transition_out}}' was not assembled`);
+      const transitionDuration = transitionDurations[plan.transition_out] || 0;
+      effect.attach({{ root, timeline, start: Math.max(0, duration - transitionDuration), duration: transitionDuration || duration || 1 }});
     }}
     // A declared duration is a rendering contract, not merely metadata. Keep
     // every assembled composition seekable through its declared endpoint.
@@ -102,8 +110,15 @@ def replace_integration(html: str, selected: list[str]) -> str:
 def assemble(library: Path, project: Path, plans: list[dict]) -> dict:
     library, project = library.resolve(), project.resolve()
     if isinstance(plans, dict): plans = [plans]
-    if not isinstance(plans, list) or not all(isinstance(plan, dict) for plan in plans): raise ValueError("plans must be an effect plan or list of effect plans")
-    catalog = json.loads((library / "catalog.json").read_text())
+    if not isinstance(plans, list) or not plans or not all(isinstance(plan, dict) for plan in plans): raise ValueError("plans must be a non-empty effect plan or list of effect plans")
+    index = project / "index.html"
+    if not index.is_file(): raise ValueError(f"project index is missing: {index}")
+    try:
+        catalog = json.loads((library / "catalog.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError(f"cannot read premium effects catalog: {error}") from error
+    if catalog.get("schema") != "atom.premium-effects/v1" or not isinstance(catalog.get("effects"), list):
+        raise ValueError("unsupported or malformed premium effects catalog")
     entries = {entry["id"]: entry for entry in catalog["effects"]}
     selected = []
     bound_compositions: set[str] = set()
@@ -121,29 +136,68 @@ def assemble(library: Path, project: Path, plans: list[dict]) -> dict:
         transition_out = plan.get("transition_out")
         if transition_out is not None and (not isinstance(transition_out, str) or not transition_out):
             raise ValueError("plan transition_out must be a non-empty effect ID when present")
-        for effect_id in [*effects, transition_out]:
+        plan_effects = [*effects, *([transition_out] if transition_out else [])]
+        if len(set(plan_effects)) != len(plan_effects):
+            raise ValueError("plan must not apply the same effect more than once")
+        for effect_id in plan_effects:
+            if effect_id not in entries:
+                raise ValueError(f"unknown effect: {effect_id}")
             if effect_id and effect_id not in selected: selected.append(effect_id)
+    if len(plans) > 1 and len(bound_compositions) != len(plans):
+        raise ValueError("multi-composition premium projects require composition_id on every plan")
+    html = index.read_text(encoding="utf-8")
+    if "</body>" not in html:
+        raise ValueError("project index.html requires </body>")
+    # Confirm every explicit target exists before writing or replacing project files.
+    composition_ids = set(re.findall(r'data-composition-id\s*=\s*[\"\']([^\"\']+)[\"\']', html))
+    for composition_id in bound_compositions:
+        if composition_id not in composition_ids:
+            raise ValueError(f"plan targets missing composition: {composition_id}")
+    sources = {}
+    for effect_id in selected:
+        source = (library / entries[effect_id]["source"]).resolve()
+        try: source.relative_to(library)
+        except ValueError as error: raise ValueError(f"effect source escapes library: {effect_id}") from error
+        if not source.is_dir(): raise ValueError(f"effect source directory missing: {effect_id}")
+        sources[effect_id] = source
+    transition_durations = {}
+    for effect_id in {plan.get("transition_out") for plan in plans} - {None}:
+        try:
+            seconds = json.loads((sources[effect_id] / "manifest.json").read_text(encoding="utf-8")).get("duration_seconds", 0)
+            seconds = float(seconds)
+        except (OSError, json.JSONDecodeError, TypeError, ValueError, AttributeError) as error:
+            raise ValueError(f"invalid duration metadata for transition effect: {effect_id}") from error
+        if not math.isfinite(seconds) or seconds <= 0:
+            raise ValueError(f"transition effect has no positive duration: {effect_id}")
+        transition_durations[effect_id] = seconds
     output = project / "premium-effects"; output.mkdir(exist_ok=True)
     files = []
+    for effect_id in set(entries) - set(selected):
+        stale = output / effect_id
+        if stale.is_dir(): shutil.rmtree(stale)
     for effect_id in selected:
-        if effect_id not in entries: raise ValueError(f"unknown effect: {effect_id}")
-        source = (library / entries[effect_id]["source"]).resolve()
-        source.relative_to(library)
+        source = sources[effect_id]
         destination = output / effect_id
         if destination.exists(): shutil.rmtree(destination)
         shutil.copytree(source, destination)
         for path in sorted(destination.rglob("*")):
             if path.is_file(): files.append({"path": str(path.relative_to(project)).replace("\\", "/"), "sha256": digest(path)})
     bootstrap = output / "bootstrap.js"
-    bootstrap.write_text(bootstrap_source(selected, plans), encoding="utf-8")
+    bootstrap.write_text(bootstrap_source(selected, plans, transition_durations), encoding="utf-8")
     files.append({"path": str(bootstrap.relative_to(project)).replace("\\", "/"), "sha256": digest(bootstrap)})
-    index = project / "index.html"
-    html = index.read_text(encoding="utf-8")
     index.write_text(replace_integration(html, selected), encoding="utf-8")
     manifest = {"schema": "atom.premium-effects-manifest/v1", "effects": selected, "plans": plans, "files": files, "adapter": "hyperframes-gsap-timeline/v1"}
     (project / "premium-effects-manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 
 if __name__ == "__main__":
-    library, project, plans_file = map(Path, sys.argv[1:4])
-    print(json.dumps(assemble(library, project, json.loads(plans_file.read_text())), indent=2))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("library", type=Path, help="premium-effects library directory")
+    parser.add_argument("project", type=Path, help="HyperFrames project directory containing index.html")
+    parser.add_argument("plan", type=Path, help="JSON effect plan or list of plans")
+    args = parser.parse_args()
+    try:
+        plans = json.loads(args.plan.read_text(encoding="utf-8"))
+        print(json.dumps(assemble(args.library, args.project, plans), indent=2))
+    except (OSError, json.JSONDecodeError, ValueError) as error:
+        parser.exit(2, f"premium effects assembly failed: {error}\n")

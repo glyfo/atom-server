@@ -37,4 +37,4 @@ await import(pathToFileURL(bootstrap).href);
 if (!window.__timelines.hook || !window.__timelines.proof) throw new Error("expected timelines were not registered");
 if (window.__premiumEffects.length !== 2) throw new Error("expected two premium bindings");
 if (!calls.some((call) => call.kind === "fromTo")) throw new Error("effects did not attach tweens");
-console.log(JSON.stringify({ bindings: window.__premiumEffects, calls: calls.length }));
+console.log(JSON.stringify({ bindings: window.__premiumEffects, starts: calls.filter((call) => call.kind === "fromTo").map((call) => call.start) }));

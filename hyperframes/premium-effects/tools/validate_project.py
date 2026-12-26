@@ -55,10 +55,15 @@ def validate_project(project: Path) -> list[str]:
     if not isinstance(files, list):
         errors.append("manifest files must be a list")
         files = []
+    file_paths: set[str] = set()
     for record in files:
         if not isinstance(record, dict) or not isinstance(record.get("path"), str) or not isinstance(record.get("sha256"), str):
             errors.append("manifest contains an invalid file record")
             continue
+        if record["path"] in file_paths:
+            errors.append(f"manifest contains duplicate file record: {record['path']}")
+            continue
+        file_paths.add(record["path"])
         path = (project / record["path"]).resolve()
         try:
             path.relative_to(project)
@@ -87,6 +92,15 @@ def validate_project(project: Path) -> list[str]:
         errors.append("index contains no data-composition-id root")
     if len(composition_ids) != len(parser.ids):
         errors.append("index contains duplicate data-composition-id values")
+    required_files = {"premium-effects/bootstrap.js"}
+    for effect_id in effects:
+        required_files.update({
+            f"premium-effects/{effect_id}/effect.js",
+            f"premium-effects/{effect_id}/effect.css",
+            f"premium-effects/{effect_id}/manifest.json",
+        })
+    for required in sorted(required_files - file_paths):
+        errors.append(f"manifest does not track required assembled file: {required}")
     bindings: set[str] = set()
     planned_effects: list[str] = []
     for plan in plans:
@@ -101,6 +115,8 @@ def validate_project(project: Path) -> list[str]:
                 errors.append("plan transition_out must be a non-empty effect ID")
             else:
                 planned_effects.append(transition)
+        if transition and transition in plan_effect_ids:
+            errors.append("plan must not apply the same effect more than once")
         composition_id = plan.get("composition_id")
         if composition_id is not None:
             if not isinstance(composition_id, str) or not composition_id:
