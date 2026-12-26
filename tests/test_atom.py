@@ -985,6 +985,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn('for ($attempt = 1; $attempt -le 2160; $attempt++)', installer)
         self.assertIn('full runtime/model preparation exceeded 180 minutes', installer)
         self.assertIn('HyperFrames WebGL is using $($probeResult.renderer)', installer)
+        self.assertIn('$freshPairing = & $launcher pair', installer)
         self.assertNotIn("$installedStatus.services.hyperframes", installer)
         self.assertNotIn("& $launcher stop | Out-Null", installer)
         self.assertIn("is staged without starting", installer)

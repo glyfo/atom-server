@@ -378,4 +378,6 @@ document.getElementById('atom-install-gpu').textContent = JSON.stringify({webgl:
         Remove-Item -LiteralPath $probeRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
     Write-Host "Atom Server $displayVersion is installed and started; configured runtimes/models are ready and HyperFrames WebGL is using $($probeResult.renderer)."
+    $freshPairing = & $launcher pair
+    Write-Host "Use this fresh code to connect after installation:`n$freshPairing"
 }
