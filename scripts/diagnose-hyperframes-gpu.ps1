@@ -5,7 +5,7 @@ param(
     [int]$TimeoutSeconds = 45
 )
 
-$ValidatorVersion = '3.0.2'
+$ValidatorVersion = '3.0.3'
 Write-Host "Atom HyperFrames GPU validator v$ValidatorVersion"
 $ErrorActionPreference = 'Stop'
 
@@ -52,8 +52,11 @@ document.getElementById('result').textContent = JSON.stringify({webgl: !!gl, ven
         if (-not $finished) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
         $output = ''
         if (Test-Path -LiteralPath $stdout) { $output = [string](Get-Content -LiteralPath $stdout -Raw) }
-        $errors = ''
-        if (Test-Path -LiteralPath $stderr) { $errors = [string](Get-Content -LiteralPath $stderr -Raw) }
+        $errors = [string]::Empty
+        if (Test-Path -LiteralPath $stderr) {
+            $errorContent = Get-Content -LiteralPath $stderr -Raw -ErrorAction SilentlyContinue
+            if ($null -ne $errorContent) { $errors = [string]$errorContent }
+        }
         $match = [regex]::Match($output, '<pre id="result">(?<json>.*?)</pre>', [System.Text.RegularExpressions.RegexOptions]::Singleline)
         $webgl = $null
         if ($match.Success) { $webgl = $match.Groups['json'].Value | ConvertFrom-Json }
@@ -71,6 +74,4 @@ try {
     $playwrightExecutable = Find-Browser (Join-Path $AtomRoot 'browsers\playwright') 'Playwright'
     $playwright = if ($playwrightExecutable) { Invoke-WebGlProbe $playwrightExecutable 'Playwright' $TimeoutSeconds } else { $null }
     [ordered]@{ schema = 'atom.hyperframes-gpu-validation/v2'; hyperframes = $hyperframes; playwright = $playwright; same_renderer = if ($playwright -and $hyperframes.webgl -and $playwright.webgl) { $hyperframes.webgl.renderer -eq $playwright.webgl.renderer } else { $null } } | ConvertTo-Json -Depth 6
-} catch {
-    Write-Error ("GPU validator failed at line {0}: {1}" -f $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message)
 }
