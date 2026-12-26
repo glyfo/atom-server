@@ -1005,6 +1005,13 @@ class AtomTestCase(unittest.TestCase):
         self.assertNotIn("exit 2", diagnostic)
         self.assertNotIn("New-ItemProperty", diagnostic)
 
+    def test_installer_handles_an_empty_hyperframes_browser_path(self):
+        root = Path(__file__).resolve().parents[1]
+        installer = (root / "install.ps1").read_text()
+        self.assertIn("$hyperframesBrowserPathOutput", installer)
+        self.assertIn("if ($null -eq $hyperframesBrowserPathOutput)", installer)
+        self.assertNotIn("Select-Object -Last 1) -as [string]).Trim()", installer)
+
     def test_llama_tuning_only_uses_flags_supported_by_pinned_help(self):
         profile = {"context_size": 8192, "parallel": 1, "flash_attention": "on", "cache_type_k": "q8_0", "cache_type_v": "q8_0", "mmproj_offload": False}
         help_text = "--ctx-size --parallel --flash-attn --cache-type-k --cache-type-v --fit --fit-target --no-mmproj-offload -lv"

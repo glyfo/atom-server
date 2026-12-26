@@ -241,7 +241,8 @@ try {
 # below selects the RTX, and Atom verifies the renderer with a WebGL probe.
 & (Join-Path (Split-Path $nodeExe) "npx.cmd") --prefix $hyperframesRoot --no-install hyperframes browser ensure *>> $npmLog
 if ($LASTEXITCODE -ne 0) { throw "HyperFrames Chromium setup failed. See logs/hyperframes-install.log." }
-$hyperframesHeadlessShell = ((& (Join-Path (Split-Path $nodeExe) "npx.cmd") --prefix $hyperframesRoot --no-install hyperframes browser path 2>> $npmLog | Select-Object -Last 1) -as [string]).Trim()
+$hyperframesBrowserPathOutput = & (Join-Path (Split-Path $nodeExe) "npx.cmd") --prefix $hyperframesRoot --no-install hyperframes browser path 2>> $npmLog | Select-Object -Last 1
+$hyperframesHeadlessShell = if ($null -eq $hyperframesBrowserPathOutput) { "" } else { ([string]$hyperframesBrowserPathOutput).Trim() }
 if (-not $hyperframesHeadlessShell -or -not (Test-Path $hyperframesHeadlessShell)) { throw "HyperFrames did not report an executable Chromium path after browser setup." }
 
 # Ask Windows to route Atom's two isolated browser runtimes to its high-performance
