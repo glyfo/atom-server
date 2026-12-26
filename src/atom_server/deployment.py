@@ -31,10 +31,32 @@ class DeploymentManager:
             raise _config.AtomError("Deployment target is not approved", 400, "unknown_deployment")
         with self.lock:
             state = _config.load_state(self.workspace)
-            if any(job.get("status") in ("pending", "running") for job in state.get("jobs", {}).values()):
-                raise _config.AtomError("Another deployment is active", 409, "deployment_busy")
+            now = int(time.time())
+            active_jobs = [(job_id, job) for job_id, job in state.get("jobs", {}).items() if isinstance(job, dict) and job.get("status") in ("pending", "running")]
+            for active_id, active_job in active_jobs:
+                owner_pid = active_job.get("owner_pid")
+                owner_marker = active_job.get("owner_marker")
+                owner_record = {"pid": owner_pid, "marker": owner_marker} if isinstance(owner_pid, int) and isinstance(owner_marker, str) else None
+                owner_alive = bool(owner_record and _processes.is_owned_process(owner_record, owner_pid))
+                if owner_record is None:
+                    # Legacy deployment records had no owner identity. Associate one only
+                    # with a currently running bootstrap/server that predates the job.
+                    for candidate in (state.get("bootstrap"), state.get("server")):
+                        if not isinstance(candidate, dict) or not isinstance(candidate.get("pid"), int) or not isinstance(candidate.get("marker"), str):
+                            continue
+                        if int(active_job.get("created_at", 0)) >= int(candidate.get("started_at", now + 1)) and _processes.is_owned_process(candidate, candidate["pid"]):
+                            owner_alive = True
+                            break
+                if owner_alive:
+                    raise _config.AtomError("Another deployment is active", 409, "deployment_busy")
+                active_job.update(status="failed", completed_at=now, error="Deployment owner process is no longer running; safe to retry.")
+                _config.log_event("stale deployment recovered", job=active_id, target=active_job.get("target", "unknown"))
+            if active_jobs:
+                _config.save_state(self.workspace, state)
             job_id = "deploy-" + uuid.uuid4().hex[:12]
-            state.setdefault("jobs", {})[job_id] = {"id": job_id, "type": kind, "target": target, "status": "pending", "created_at": int(time.time())}
+            owner = state.get("bootstrap") if isinstance(state.get("bootstrap"), dict) and state["bootstrap"].get("pid") == os.getpid() else state.get("server")
+            owner_marker = owner.get("marker") if isinstance(owner, dict) and owner.get("pid") == os.getpid() else None
+            state.setdefault("jobs", {})[job_id] = {"id": job_id, "type": kind, "target": target, "status": "pending", "created_at": now, "owner_pid": os.getpid(), "owner_marker": owner_marker}
             _config.save_state(self.workspace, state)
             threading.Thread(target=self._run, args=(job_id, kind, target, definition), daemon=True).start()
             return state["jobs"][job_id]

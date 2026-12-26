@@ -352,6 +352,7 @@ class AtomTestCase(unittest.TestCase):
 
     def test_pairing_issues_one_client_token(self):
         code, _ = server_config.create_pairing(self.workspace)
+        self.assertRegex(code, r"^\d{4}$")
         with patch.object(server_config, "log_event") as log:
             status, body = self.request("POST", "/pair", json.dumps({"code": code, "name": "alex-mac"}), token=False)
         self.assertEqual(status, 201)
@@ -362,6 +363,15 @@ class AtomTestCase(unittest.TestCase):
         self.token = body["token"]
         self.assertEqual(self.request("GET", "/health")[0], 200)
         self.assertEqual(self.request("POST", "/pair", json.dumps({"code": code, "name": "other"}), token=False)[0], 401)
+
+    def test_pairing_code_is_invalidated_after_five_failed_attempts(self):
+        code, _ = server_config.create_pairing(self.workspace)
+        wrong_code = "9999" if code != "9999" else "0000"
+        for _ in range(5):
+            with self.assertRaises(server_config.AtomError):
+                server_config.consume_pairing(self.workspace, wrong_code, "wrong-client", "127.0.0.1")
+        with self.assertRaisesRegex(server_config.AtomError, "No active pairing code"):
+            server_config.consume_pairing(self.workspace, code, "test-client", "127.0.0.1")
 
 
 
@@ -932,7 +942,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(popen.call_count, 2)
         lines = output.getvalue().splitlines()
         self.assertEqual(lines[0], "Windows server IP: 192.168.1.50")
-        self.assertRegex(lines[1], r"^Pairing code: [A-Z0-9-]+ \(expires in 10 minutes\)$")
+        self.assertRegex(lines[1], r"^Pairing code: \d{4} \(expires in 10 minutes\)$")
         bootstrap = server_config.load_state(self.workspace)["bootstrap"]
         self.assertEqual(bootstrap["status"], "starting")
         self.assertEqual(bootstrap["pid"], 77)
@@ -962,8 +972,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn("-m atom_server", installer)
         self.assertIn("PYTHONPATH=$workspace;", installer)
         self.assertNotIn("browserManagerSource", installer)
-        self.assertNotIn("force_high_performance_gpu", installer)
-        self.assertIn("verifies the renderer with a WebGL probe", installer)
+        self.assertIn("--force_high_performance_gpu", installer)
+        self.assertIn("did not verify NVIDIA WebGL", installer)
         self.assertIn("PRODUCER_HEADLESS_SHELL_PATH=$hyperframesHeadlessShell", installer)
         self.assertIn("GpuPreference=2;", installer)
         self.assertIn("hyperframes browser path", installer)
@@ -972,9 +982,10 @@ class AtomTestCase(unittest.TestCase):
         self.assertIn('$hyperframesCache = Join-Path $workspace "browsers\\hyperframes"', installer)
         self.assertNotIn('Join-Path $env:USERPROFILE ".cache\\hyperframes"', installer)
         self.assertIn('Write-Host "Installing Atom Server $displayVersion"', installer)
-        self.assertIn('for ($attempt = 1; $attempt -le 12; $attempt++)', installer)
-        self.assertIn('Last status: $gpuReason', installer)
-        self.assertIn('Atom Server $displayVersion is installed; HyperFrames NVIDIA rendering is verified.', installer)
+        self.assertIn('for ($attempt = 1; $attempt -le 2160; $attempt++)', installer)
+        self.assertIn('full runtime/model preparation exceeded 180 minutes', installer)
+        self.assertIn('HyperFrames WebGL is using $($probeResult.renderer)', installer)
+        self.assertNotIn("$installedStatus.services.hyperframes", installer)
         self.assertNotIn("& $launcher stop | Out-Null", installer)
         self.assertIn("is staged without starting", installer)
         self.assertIn("premium-effects", installer)

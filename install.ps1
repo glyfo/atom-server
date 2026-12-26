@@ -335,26 +335,47 @@ Remove-Item -Recurse -Force $releaseRoot
 if ($NoStart) {
     Write-Host "Atom server $($Version -replace '^v', '') is staged without starting. Run: atom start"
 } else {
-    Write-Host "Starting Atom Server $displayVersion and verifying HyperFrames NVIDIA rendering..."
+    Write-Host "Starting Atom Server $displayVersion; preparing all configured runtimes and models..."
     & $launcher start
     if ($LASTEXITCODE -ne 0) { throw "Atom Server did not start after installation." }
-    $installedStatus = $null
-    $gpuProvider = $null
-    for ($attempt = 1; $attempt -le 12; $attempt++) {
-        try {
-            $statusOutput = & $launcher status 2>&1
-            if ($LASTEXITCODE -eq 0) { $installedStatus = $statusOutput | ConvertFrom-Json }
-            $gpuProvider = $installedStatus.services.hyperframes.providers.'remote.gpu'
-            if ($gpuProvider.status -eq "ready" -and [string]$gpuProvider.browser_renderer -match 'NVIDIA') { break }
-        } catch {
-            $gpuProvider = $null
+    $bootstrapReady = $false
+    for ($attempt = 1; $attempt -le 2160; $attempt++) {
+        if (Test-Path -LiteralPath (Join-Path $workspace "state.json")) {
+            $nodeState = Get-Content -Raw -LiteralPath (Join-Path $workspace "state.json") | ConvertFrom-Json
+            $bootstrap = $nodeState.bootstrap
+            if ($bootstrap.status -in @("ready", "complete", "completed")) { $bootstrapReady = $true; break }
+            if ($bootstrap.status -eq "failed") { throw "Atom Server $displayVersion bootstrap failed: $($bootstrap.detail). See logs\bootstrap.log." }
         }
-        if ($attempt -lt 12) { Start-Sleep -Seconds 5 }
+        if (($attempt % 12) -eq 0) { Write-Host "Atom Server $displayVersion is preparing configured runtimes and models ($([int]($attempt / 12)) min elapsed)..." }
+        Start-Sleep -Seconds 5
     }
-    if ($gpuProvider.status -ne "ready" -or [string]$gpuProvider.browser_renderer -notmatch 'NVIDIA') {
-        $gpuReason = if ($gpuProvider -and $gpuProvider.reason) { [string]$gpuProvider.reason } else { "No ready NVIDIA provider status was returned after 12 checks." }
-        Write-Warning "Atom Server $displayVersion is installed and running, but remote.gpu did not verify NVIDIA. Last status: $gpuReason. Inspect logs\\hyperframes-gpu.log."
-        throw "Atom Server $displayVersion installed; remote.gpu remains unavailable: $gpuReason"
+    if (-not $bootstrapReady) { throw "Atom Server $displayVersion is running, but full runtime/model preparation exceeded 180 minutes. See logs\bootstrap.log." }
+
+    $probeRoot = Join-Path $env:TEMP ("atom-install-gpu-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $probeRoot -Force | Out-Null
+    try {
+        $probeHtml = Join-Path $probeRoot "probe.html"
+        $probeOut = Join-Path $probeRoot "stdout.txt"
+        $probeErr = Join-Path $probeRoot "stderr.txt"
+        $probeProfile = Join-Path $probeRoot "profile"
+        @'
+<!doctype html><pre id="atom-install-gpu">pending</pre><script>
+const gl = document.createElement('canvas').getContext('webgl2') || document.createElement('canvas').getContext('webgl');
+const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
+document.getElementById('atom-install-gpu').textContent = JSON.stringify({webgl:!!gl,renderer:ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : null});
+</script>
+'@ | Set-Content -LiteralPath $probeHtml -Encoding utf8
+        $probeUri = ([uri]$probeHtml).AbsoluteUri
+        $probeArgs = @("--headless=new", "--use-gl=angle", "--use-angle=d3d11", "--force_high_performance_gpu", "--enable-webgl", "--ignore-gpu-blocklist", "--disable-software-rasterizer", "--no-first-run", "--user-data-dir=$probeProfile", "--dump-dom", $probeUri)
+        $probeProcess = Start-Process -FilePath $hyperframesHeadlessShell -ArgumentList $probeArgs -RedirectStandardOutput $probeOut -RedirectStandardError $probeErr -PassThru -NoNewWindow
+        if (-not $probeProcess.WaitForExit(60000)) { Stop-Process -Id $probeProcess.Id -Force -ErrorAction SilentlyContinue; throw "HyperFrames Chromium GPU verification timed out." }
+        $probeOutput = if (Test-Path -LiteralPath $probeOut) { Get-Content -Raw -LiteralPath $probeOut } else { "" }
+        $probeMatch = [regex]::Match([string]$probeOutput, '<pre id="atom-install-gpu">(?<json>.*?)</pre>', [System.Text.RegularExpressions.RegexOptions]::Singleline)
+        if (-not $probeMatch.Success) { throw "HyperFrames Chromium returned no WebGL result. See installer temporary stderr at $probeErr." }
+        $probeResult = $probeMatch.Groups["json"].Value | ConvertFrom-Json
+        if (-not $probeResult.webgl -or [string]$probeResult.renderer -notmatch "NVIDIA") { throw "HyperFrames Chromium did not verify NVIDIA WebGL. Renderer: $($probeResult.renderer)" }
+    } finally {
+        Remove-Item -LiteralPath $probeRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
-    Write-Host "Atom Server $displayVersion is installed; HyperFrames NVIDIA rendering is verified."
+    Write-Host "Atom Server $displayVersion is installed and started; configured runtimes/models are ready and HyperFrames WebGL is using $($probeResult.renderer)."
 }

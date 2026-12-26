@@ -2,6 +2,12 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.23
+
+- Makes a clean install wait for the complete configured runtime/model bootstrap, then verifies NVIDIA WebGL directly with the exact HyperFrames Chromium executable. This removes the invalid installer check against local CLI status, which has no remote service section.
+- Recovers deployment records whose owning Atom/bootstrap process is no longer alive, so interrupted downloads no longer block all later provisioning as “Another deployment is active.”
+- Uses a four-digit numeric, single-use pairing code with five failed-attempts maximum and the existing ten-minute expiry.
+
 ## 0.6.22
 
 - Prints the resolved Atom Server version as soon as installation begins, before downloading or starting services.

@@ -6,6 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from atom_server import hyperframes as server_hyperframes
+from atom_server import config as server_config
+from atom_server import deployment as server_deployment
 from atom_server import processes as server_processes
 from atom_server.hyperframes import (
     HyperFramesServiceError,
@@ -17,6 +19,20 @@ from atom_server.hyperframes import (
 
 
 class HyperFramesEncoderSelectionTest(unittest.TestCase):
+    def test_deployment_start_recovers_a_job_owned_by_a_dead_process(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary)
+            state = server_config.load_state(workspace)
+            state["jobs"] = {"deploy-stale": {"id": "deploy-stale", "type": "model", "target": "lfm3-1.7b", "status": "running", "created_at": 1, "owner_pid": 77, "owner_marker": "old-atom-bootstrap"}}
+            server_config.save_state(workspace, state)
+            config = {"deployments": {"models": {"lfm3-1.7b": {"sha256": "unused", "url": "https://example.invalid/model"}}}}
+            with patch.object(server_processes, "is_owned_process", return_value=False), patch.object(server_deployment.threading, "Thread") as thread:
+                job = server_deployment.DeploymentManager(workspace, config).start("model", "lfm3-1.7b")
+            saved = server_config.load_state(workspace)["jobs"]
+            self.assertEqual(saved["deploy-stale"]["status"], "failed")
+            self.assertEqual(job["status"], "pending")
+            thread.return_value.start.assert_called_once_with()
+
     def test_runtime_pin_requires_all_direct_runtime_packages(self):
         with tempfile.TemporaryDirectory() as temporary:
             workspace = Path(temporary)

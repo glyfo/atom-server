@@ -27,7 +27,8 @@ RUNTIME_TIMEOUT = 30
 GPU_SAMPLE_INTERVAL_SECONDS = 0.5
 RESPONSE_SOCKET_TIMEOUT_SECONDS = 300
 PAIRING_TTL_SECONDS = 600
-PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+PAIRING_CODE_LENGTH = 4
+PAIRING_MAX_ATTEMPTS = 5
 DEFAULT_CONFIG = {
     "id": "atom-01", "host": "0.0.0.0", "port": 9077, "default_model": "lfm3-1.7b",
     "runtime": {
@@ -160,24 +161,35 @@ def token_is_valid(credentials: dict, token: str) -> bool:
 
 def create_pairing(workspace: Path) -> tuple[str, int]:
     credentials = load_credentials(workspace)
-    code = "".join(secrets.choice(PAIRING_ALPHABET) for _ in range(10))
+    code = f"{secrets.randbelow(10**PAIRING_CODE_LENGTH):0{PAIRING_CODE_LENGTH}d}"
     expires_at = int(time.time()) + PAIRING_TTL_SECONDS
-    credentials["pairing"] = {"code_hash": secret_hash(code), "expires_at": expires_at, "created_at": int(time.time())}
+    credentials["pairing"] = {"code_hash": secret_hash(code), "code_length": PAIRING_CODE_LENGTH, "attempts": 0, "expires_at": expires_at, "created_at": int(time.time())}
     save_credentials(workspace, credentials)
-    return f"{code[:5]}-{code[5:]}", expires_at
+    return code, expires_at
 
 
 def consume_pairing(workspace: Path, code: str, name: str, address: str) -> tuple[str, dict]:
     credentials = load_credentials(workspace)
     pairing = credentials.get("pairing")
-    normalized_code = code.replace("-", "").upper()
+    code_length = pairing.get("code_length", 10) if isinstance(pairing, dict) else 10
+    normalized_code = code.strip() if code_length == PAIRING_CODE_LENGTH else code.replace("-", "").upper()
     if not isinstance(pairing, dict) or not isinstance(pairing.get("expires_at"), int):
         raise AtomError("No active pairing code", 401, "pairing_unavailable")
     if pairing["expires_at"] < int(time.time()):
         credentials["pairing"] = None
         save_credentials(workspace, credentials)
         raise AtomError("Pairing code has expired", 401, "pairing_expired")
-    if not hmac.compare_digest(secret_hash(normalized_code), str(pairing.get("code_hash", ""))):
+    format_valid = len(normalized_code) == code_length and (code_length != PAIRING_CODE_LENGTH or normalized_code.isdigit())
+    valid_code = format_valid and hmac.compare_digest(secret_hash(normalized_code), str(pairing.get("code_hash", "")))
+    if not valid_code:
+        attempts = int(pairing.get("attempts", 0)) + 1
+        if code_length == PAIRING_CODE_LENGTH:
+            if attempts >= PAIRING_MAX_ATTEMPTS:
+                credentials["pairing"] = None
+            else:
+                pairing["attempts"] = attempts
+                credentials["pairing"] = pairing
+            save_credentials(workspace, credentials)
         raise AtomError("Pairing code is invalid", 401, "pairing_invalid")
     client_name = name.strip()
     if not 1 <= len(client_name) <= 64 or any(char.isspace() and char in "\r\n" for char in client_name):
