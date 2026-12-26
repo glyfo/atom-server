@@ -170,13 +170,13 @@ if (-not (Test-Path $nodeExe)) {
     Remove-Item -Force $nodeZip
 }
 
-$ffmpegRoot = Join-Path $workspace "runtimes\ffmpeg-N-129501-g48f73e9288-lgpl"
-$ffmpegExe = Join-Path $ffmpegRoot "ffmpeg-N-129501-g48f73e9288-win64-lgpl\bin\ffmpeg.exe"
-$ffmpegZip = Join-Path $workspace "runtimes\ffmpeg-N-129501-g48f73e9288-win64-lgpl.zip"
+$ffmpegRoot = Join-Path $workspace "runtimes\ffmpeg-N-130772-g8f210b5753-lgpl"
+$ffmpegExe = Join-Path $ffmpegRoot "ffmpeg-N-130772-g8f210b5753-win64-lgpl\bin\ffmpeg.exe"
+$ffmpegZip = Join-Path $workspace "runtimes\ffmpeg-N-130772-g8f210b5753-win64-lgpl.zip"
 if (-not (Test-Path $ffmpegExe)) {
-    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-04-12-45/ffmpeg-N-129501-g48f73e9288-win64-lgpl.zip" -OutFile $ffmpegZip
+    Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-25-12-42/ffmpeg-N-130772-g8f210b5753-win64-lgpl.zip" -OutFile $ffmpegZip
     $ffmpegHash = (Get-FileHash -Algorithm SHA256 $ffmpegZip).Hash.ToLowerInvariant()
-    if ($ffmpegHash -ne "a59dd11b60053023885abc1523c70e720d846f3431a5bd101ae31c2d47bc96c8") { Remove-Item -Force $ffmpegZip; throw "FFmpeg archive checksum did not match." }
+    if ($ffmpegHash -ne "b4dccdfcd207271858b0362191e8c17f19e3490c07c3d7668dc041f11f8f4de8") { Remove-Item -Force $ffmpegZip; throw "FFmpeg archive checksum did not match." }
     Expand-Archive -Path $ffmpegZip -DestinationPath $ffmpegRoot -Force
     Remove-Item -Force $ffmpegZip
 }

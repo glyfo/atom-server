@@ -979,6 +979,9 @@ class AtomTestCase(unittest.TestCase):
             installer.index("installation refused to continue because HyperFrames did not verify the NVIDIA renderer"),
         )
         self.assertIn("premium-effects", installer)
+        self.assertIn("autobuild-2026-12-25-12-42/ffmpeg-N-130772-g8f210b5753-win64-lgpl.zip", installer)
+        self.assertIn("b4dccdfcd207271858b0362191e8c17f19e3490c07c3d7668dc041f11f8f4de8", installer)
+        self.assertNotIn("autobuild-2026-12-04-12-45", installer)
         self.assertNotIn("Select-Object -First 1", installer)
         for package in ("@hyperframes/producer", "@hyperframes/engine", "hyperframes"):
             self.assertEqual(hyperframes_package["dependencies"][package], hyperframes_config["version"])

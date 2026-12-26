@@ -5,6 +5,7 @@ All notable changes to Atom Server. The version has one source, `src/atom_server
 ## Unreleased
 
 - Removes the invalid Windows reset documentation and its cleanup script. A reset must be performed through a verified installer workflow, not an unverified deletion helper.
+- Updates the pinned FFmpeg archive after the previous upstream build was removed, retaining a verified SHA-256 check before extraction.
 
 ## 0.6.19
 
