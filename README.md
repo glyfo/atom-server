@@ -71,6 +71,16 @@ The installer downloads one release asset, `atom-server-<version>.zip`, and refu
 
 The installer installs the exact `package-lock.json` and does not edit files inside `node_modules`. Windows' per-executable GPU preference and Atom's runtime WebGL probe remain the source of truth for GPU selection.
 
+## Diagnose HyperFrames GPU on Windows
+
+If `remote.gpu` is unavailable while the node is otherwise running, run the read-only diagnostic below on the Windows node:
+
+```powershell
+irm https://raw.githubusercontent.com/glyfo/atom-server/main/scripts/diagnose-hyperframes-gpu.ps1 | iex
+```
+
+It resolves the exact HyperFrames Chromium executable and compares its WebGL renderer with Atom's Playwright Chromium using the same GPU flags. The report is printed and saved at `%LOCALAPPDATA%\Atom\logs\hyperframes-gpu-diagnostic.json`. It does not change Windows graphics preferences, drivers, browser caches, or the Atom installation.
+
 ## Check a Mac (Apple Silicon)
 
 Atom Server does not support macOS as a production node yet. To check whether an Apple Silicon Mac has the hardware and the local software needed for a future node, copy and paste this command in Terminal:
