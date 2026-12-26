@@ -2,6 +2,12 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.21
+
+- Validates the HyperFrames GPU provider with the exact `PRODUCER_HEADLESS_SHELL_PATH` executable and the same ANGLE/D3D11 WebGL probe confirmed on the RTX 5060 node. Startup reports the detected renderer or a concrete probe failure instead of relying on HyperFrames' separate GPU probe path.
+- Keeps the installer success gate tied to a live `remote.gpu` provider reporting an NVIDIA renderer.
+- Includes a versioned, read-only Windows GPU validator that compares the HyperFrames and Playwright Chromium renderers.
+
 ## 0.6.20
 
 - Removes the invalid Windows reset documentation and its cleanup script. A reset must be performed through a verified installer workflow, not an unverified deletion helper.
