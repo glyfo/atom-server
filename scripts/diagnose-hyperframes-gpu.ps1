@@ -5,6 +5,8 @@ param(
     [int]$TimeoutSeconds = 45
 )
 
+$ValidatorVersion = '3.0.1'
+Write-Host "Atom HyperFrames GPU validator v$ValidatorVersion"
 $ErrorActionPreference = 'Stop'
 
 function Find-Browser {
