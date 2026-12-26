@@ -2,11 +2,12 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
-## Unreleased
+## 0.6.20
 
 - Removes the invalid Windows reset documentation and its cleanup script. A reset must be performed through a verified installer workflow, not an unverified deletion helper.
 - Updates the pinned FFmpeg archive after the previous upstream build was removed, retaining a verified SHA-256 check before extraction.
 - Keeps Atom Server running when the HyperFrames GPU probe fails, so diagnostics remain reachable while `remote.gpu` stays explicitly blocked.
+- Restores the verified HyperFrames `0.10.15` runtime after `0.10.72` stalled before its RTX WebGL probe on the Windows node. The upgrade remains blocked until it has its own successful RTX canary.
 
 ## 0.6.19
 

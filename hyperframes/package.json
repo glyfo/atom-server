@@ -9,10 +9,10 @@
     "runtime:check": "node server.mjs --check"
   },
   "dependencies": {
-    "@hyperframes/engine": "0.10.72",
-    "@hyperframes/producer": "0.10.72",
+    "@hyperframes/engine": "0.10.15",
+    "@hyperframes/producer": "0.10.15",
     "gsap": "3.15.0",
-    "hyperframes": "0.10.72",
+    "hyperframes": "0.10.15",
     "three": "0.184.0"
   },
   "engines": {
