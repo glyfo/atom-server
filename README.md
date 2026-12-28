@@ -29,13 +29,13 @@ The GPU node of [Atom](https://github.com/glyfo/atom): a Windows service that ru
 
 Every call except pairing needs the token that `atom pair` issues.
 
-> **Note:** video generation with the Wan models (`/video`) is experimental and is not validated for production.
+> **Note:** the experimental Wan video-generation models (`/video`) are disabled by default and are not downloaded. HyperFrames-to-MP4 rendering stays available through `remote.gpu` and does not use a video-generation model. Enable `video.enabled` in `atom.json` only when Wan generation is wanted.
 
 ## Premium-video render foundation
 
 Atom keeps the HyperFrames Producer, engine and CLI pin at `0.10.15`, the release verified on the RTX node. Before a provider becomes ready, Atom verifies that all three installed packages match that pin; `/status.services.hyperframes` and `GET /skills` then expose the runtime report that was actually started. Every runtime version change requires an RTX canary before streaming capture can be enabled.
 
-The renderer remains one Atom-managed service: it listens only on loopback with a per-process bearer token, serializes renders, bounds worker requests in Atom, restricts render-page networking, and confirms hardware WebGL before it exposes `remote.gpu`. For production compositions, request `provider: "remote.gpu"` with `capture: "screenshot"`; this is the verified route for the current NVIDIA node. This update prepares the runtime for a future local effects library; it does not add effects or change existing productions.
+The renderer remains one Atom-managed service: it listens only on loopback with a per-process bearer token, serializes renders, bounds worker requests in Atom, restricts render-page networking, and confirms hardware WebGL before it exposes `remote.gpu`. For production compositions, request `provider: "remote.gpu"` with `capture: "screenshot"`; this is the verified route for the current NVIDIA node. The release also includes the local Premium Effects library under `hyperframes/premium-effects/`.
 
 ## Keeping the node awake
 

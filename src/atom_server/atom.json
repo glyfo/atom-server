@@ -30,6 +30,7 @@
     }
   },
   "video": {
+    "enabled": false,
     "default_profile": "wan21-t2v-1.3b-q4",
     "image_to_video_profile": "wan21-vace-1.3b-q4km",
     "profiles": {

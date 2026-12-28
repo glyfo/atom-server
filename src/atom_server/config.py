@@ -40,7 +40,7 @@ DEFAULT_CONFIG = {
         },
     },
     "image": {"default_profile": "z-image-turbo-q4", "endpoint": "http://127.0.0.1:7861", "profiles": {}},
-    "video": {"default_profile": "wan21-t2v-1.3b-q4", "image_to_video_profile": "wan21-vace-1.3b-q4km", "profiles": {}},
+    "video": {"enabled": False, "default_profile": "wan21-t2v-1.3b-q4", "image_to_video_profile": "wan21-vace-1.3b-q4km", "profiles": {}},
     "gpu": {"enabled": True, "max_active_runtimes": 1, "minimum_free_memory_mb": 1280, "image_reserve_memory_mb": 2304, "max_graphics_jobs": 1},
     "graphics": {"runtime": "playwright-1.56.0", "renderer": "WebGL2/ANGLE-D3D11", "max_frames": 48},
     "hyperframes": {"node_executable": "", "version": "0.10.15", "max_archive_bytes": 67108864, "max_output_bytes": 67108864},

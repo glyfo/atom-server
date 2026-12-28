@@ -255,6 +255,9 @@ class AtomHandler(BaseHTTPRequestHandler):
                 configured = self.server.config.get("video", {})
                 t2v_id = str(configured.get("default_profile", ""))
                 i2v_id = str(configured.get("image_to_video_profile", ""))
+                if not configured.get("enabled", False):
+                    self._json(200, {"enabled": False, "id": "", "ready": False, "tasks": {"text_to_video": "blocked", "image_to_video": "blocked"}})
+                    return
                 image_runtime = _system.image_probe(self.server.config)
                 runtime_ready = bool(image_runtime["model_api"] and image_runtime["models"])
                 catalog_paths = _system.image_model_catalog_paths(self.server.config) if runtime_ready else None
@@ -835,6 +838,9 @@ class AtomHandler(BaseHTTPRequestHandler):
         raise _config.AtomError(f"{mode} generation timed out after two hours", 504, f"{mode}_timeout")
 
     def _video(self, body: dict) -> None:
+        video_config = self.server.config.get("video", {})
+        if not video_config.get("enabled", False):
+            raise _config.AtomError("Video generation is disabled by Atom configuration.", 503, "video_generation_disabled")
         prompt = body.get("prompt")
         negative_prompt = body.get("negative_prompt", "static shot, frozen frame, no visible motion, locked camera, abrupt cuts, flicker, warped anatomy, duplicate people, text, logo, watermark")
         width, height = body.get("width", 832), body.get("height", 480)
@@ -859,7 +865,6 @@ class AtomHandler(BaseHTTPRequestHandler):
                 raise _config.AtomError("init_image must be valid base64 PNG or JPEG") from error
             if len(image_bytes) > _config.MAX_INIT_IMAGE_BYTES or not (image_bytes.startswith(b"\x89PNG\r\n\x1a\n") or image_bytes.startswith(b"\xff\xd8\xff")):
                 raise _config.AtomError("init_image must be a PNG or JPEG no larger than 12 MB")
-        video_config = self.server.config.get("video", {})
         profile_id = str(video_config.get("image_to_video_profile")) if init_image is not None else str(video_config.get("default_profile", ""))
         video_states = _config.load_state(self.server.workspace).get("video_profiles", {})
         video_state = video_states.get(profile_id) if isinstance(video_states, dict) else None

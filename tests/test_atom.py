@@ -76,6 +76,7 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(server_config.bundled_config()["host"], "0.0.0.0")
         self.assertEqual(server_config.bundled_config()["port"], 9077)
         self.assertEqual(server_config.bundled_config()["default_model"], "lfm3-1.7b")
+        self.assertFalse(config["video"]["enabled"])
         credentials = self.workspace / "credentials.json"
         before = credentials.read_text()
         server_config.initialize_workspace(self.workspace)
@@ -518,6 +519,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(body["error"]["code"], "runtime_unavailable")
 
     def test_video_request_supplies_a_motion_focused_negative_prompt(self):
+        config = server_config.load_config(self.workspace)
+        config["video"]["enabled"] = True
+        server_config.atomic_write(self.workspace / "atom.json", config)
         state = server_config.load_state(self.workspace)
         state["video_profile"] = {"ready": True, "components": {}}
         state["video_profiles"] = {"wan21-vace-1.3b-q4km": {"ready": True, "components": {}}}
@@ -532,6 +536,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(payload["width"], 768)
 
     def test_image_conditioned_video_selects_vace_and_reports_its_profile(self):
+        config = server_config.load_config(self.workspace)
+        config["video"]["enabled"] = True
+        server_config.atomic_write(self.workspace / "atom.json", config)
         state = server_config.load_state(self.workspace)
         state["video_profiles"] = {"wan21-vace-1.3b-q4km": {"ready": True, "components": {}}}
         server_config.save_state(self.workspace, state)
@@ -546,6 +553,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(payload["init_image"], image)
 
     def test_video_status_separates_text_and_image_conditioned_profiles(self):
+        config = server_config.load_config(self.workspace)
+        config["video"]["enabled"] = True
+        server_config.atomic_write(self.workspace / "atom.json", config)
         text_model = self.workspace / "t2v.gguf"
         text_model.write_bytes(b"model")
         state = server_config.load_state(self.workspace)
@@ -564,6 +574,20 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(body["tasks"]["image_to_video"], "ready")
         with patch.object(server_system, "image_probe", return_value={"model_api": False}):
             _, body = self.request("GET", "/video/status")
+        self.assertEqual(body["tasks"], {"text_to_video": "blocked", "image_to_video": "blocked"})
+
+    def test_video_generation_is_rejected_when_disabled(self):
+        with patch.object(server_api.AtomHandler, "_native_generation") as generate:
+            status, body = self.request("POST", "/video", json.dumps({"prompt": "A short test."}))
+        self.assertEqual(status, 503)
+        self.assertEqual(body["error"]["code"], "video_generation_disabled")
+        generate.assert_not_called()
+
+    def test_video_status_marks_disabled_models_without_probing_runtime(self):
+        with patch.object(server_system, "image_probe", side_effect=AssertionError("disabled video must not probe runtime")):
+            status, body = self.request("GET", "/video/status")
+        self.assertEqual(status, 200)
+        self.assertFalse(body["enabled"])
         self.assertEqual(body["tasks"], {"text_to_video": "blocked", "image_to_video": "blocked"})
 
     def test_an_image_that_finds_the_runtime_down_starts_it_once_and_goes_on(self):
@@ -613,6 +637,16 @@ class AtomTestCase(unittest.TestCase):
         paths.remove(next(iter(paths)))
         self.assertFalse(server_system.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", paths))
         self.assertFalse(server_system.video_profile_catalogued(config, "wan21-vace-1.3b-q4km", None))
+
+    def test_video_stack_is_skipped_when_generation_is_disabled(self):
+        config = server_config.load_config(self.workspace)
+        self.assertFalse(config["video"]["enabled"])
+        manager = server_deployment.DeploymentManager(self.workspace, config)
+        with patch.object(manager, "deploy_video_profile", side_effect=AssertionError("disabled video must not download")):
+            self.assertEqual({}, manager.deploy_video_stack())
+        state = server_config.load_state(self.workspace)
+        self.assertEqual({}, state["video_profiles"])
+        self.assertTrue(state["video_profile"]["disabled"])
 
     def test_deployment_target_validation_and_job_transition(self):
         self.assertEqual(self.request("POST", "/deploy", b'{"type":"model","target":"unknown"}')[0], 400)
@@ -844,6 +878,9 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(runtime["pid"], 78)
 
     def test_status_reports_a_concise_capability_summary(self):
+        config = server_config.load_config(self.workspace)
+        config["video"]["enabled"] = True
+        server_config.atomic_write(self.workspace / "atom.json", config)
         probe = {"endpoint": "127.0.0.1:8080", "port_open": True, "health": True, "models": True, "model_ids": ["lfm3-1.7b"], "error": None}
         image = {"port_open": True, "model_api": True, "models": True}
         state = server_config.load_state(self.workspace)

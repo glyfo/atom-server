@@ -191,6 +191,13 @@ class DeploymentManager:
 
     def deploy_video_stack(self) -> dict[str, Path]:
         video = self.config.get("video", {})
+        if not video.get("enabled", False):
+            state = _config.load_state(self.workspace)
+            state["video_profiles"] = {}
+            state["video_profile"] = {"id": "", "ready": False, "disabled": True, "components": {}}
+            _config.save_state(self.workspace, state)
+            _config.log_event("video model provisioning disabled by configuration")
+            return {}
         profile_ids = list(dict.fromkeys(filter(None, (
             str(video.get("default_profile", "")),
             str(video.get("image_to_video_profile", "")),

@@ -98,8 +98,13 @@ def node_status(workspace: Path, config: dict) -> dict[str, Any]:
     image_video_id = str(video_config.get("image_to_video_profile", ""))
     diffusion_runtime_ready = bool(image_probe_result["model_api"] and image_probe_result["models"])
     catalog_paths = _system.image_model_catalog_paths(config) if diffusion_runtime_ready else None
-    video = status_entry(diffusion_runtime_ready and video_profile_is_ready(state, video_id, allow_legacy_default=True) and _system.video_profile_catalogued(config, video_id, catalog_paths), bootstrap, "Text-to-video is not installed or registered with stable-diffusion.cpp.")
-    image_video = status_entry(diffusion_runtime_ready and video_profile_is_ready(state, image_video_id) and _system.video_profile_catalogued(config, image_video_id, catalog_paths), bootstrap, "Image-to-video is not installed or registered with stable-diffusion.cpp.")
+    video_enabled = bool(video_config.get("enabled", False))
+    if video_enabled:
+        video = status_entry(diffusion_runtime_ready and video_profile_is_ready(state, video_id, allow_legacy_default=True) and _system.video_profile_catalogued(config, video_id, catalog_paths), bootstrap, "Text-to-video is not installed or registered with stable-diffusion.cpp.")
+        image_video = status_entry(diffusion_runtime_ready and video_profile_is_ready(state, image_video_id) and _system.video_profile_catalogued(config, image_video_id, catalog_paths), bootstrap, "Image-to-video is not installed or registered with stable-diffusion.cpp.")
+    else:
+        video = {"status": "blocked", "detail": "Video model provisioning is disabled in Atom configuration."}
+        image_video = video
     capabilities = {
         "text": capability_status(text, "text"),
         "code": capability_status(text, "text"),
