@@ -71,7 +71,7 @@ def align_transcript(script: str, segments: list[dict[str, Any]]) -> tuple[list[
         if item is not None:
             continue
         before = next((timed[k] for k in range(index - 1, -1, -1) if timed[k] is not None), None)
-        gap_end = next((timed[k]["start"] for k in range(index + 1, len(words)) if timed[k] is not None), None)  # type: ignore[index]
+        gap_end = next((timed[k]["start"] for k in range(index + 1, len(words)) if timed[k] is not None), None)
         start = before["end"] if before else heard[0]["start"]
         end = gap_end if gap_end is not None else max(start, heard[-1]["end"])
         run = [k for k in range(index, len(words)) if timed[k] is None]

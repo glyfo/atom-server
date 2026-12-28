@@ -167,7 +167,7 @@ def mix_audio(video: Path, voice: Path, output: Path, *, music: Path | None = No
             raise MediaAudioError("Mixed MP4 failed a full audio/video decode")
         before = _loudness(temporary)
         normalization: dict[str, Any] | None = None
-        if target_lufs is not None and before.get("integrated_lufs") is not None and abs(float(before["integrated_lufs"]) - target_lufs) > 0.5:  # type: ignore[arg-type]
+        if target_lufs is not None and before.get("integrated_lufs") is not None and abs(float(before["integrated_lufs"]) - target_lufs) > 0.5:
             normalized = temporary.with_name(temporary.stem + "-normalized.mp4")
             try:
                 normalization = normalize_loudness(temporary, normalized, target_lufs)
