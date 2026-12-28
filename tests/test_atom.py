@@ -171,7 +171,7 @@ class AtomTestCase(unittest.TestCase):
             output.write_bytes(data)
             return {"status": "succeeded", "path": str(output), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "audio": {"measured_levels": {"integrated_lufs": -16}}}
 
-        with patch.object(server_api._audio, "mix_audio", side_effect=fake_mix):
+        with patch.object(server_api.shutil, "which", return_value="/usr/bin/ffmpeg"), patch.object(server_api._audio, "mix_audio", side_effect=fake_mix):
             connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
             connection.request("POST", "/skills/run", body=json.dumps({"skill": "audio.mix", "input": ids}), headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
             response = connection.getresponse()

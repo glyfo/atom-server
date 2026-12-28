@@ -17,8 +17,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from . import config as _config
 from . import audio as _audio
+from . import config as _config
 from . import deployment as _deployment
 from . import power as _power
 from . import status as _status
@@ -26,7 +26,7 @@ from . import system as _system
 from .gpu import GpuAdmissionGate, GpuSampler
 from .hyperframes import HyperFramesServiceError, HyperFramesServiceManager
 from .jobs import Job, JobCancelled, JobError, JobResult, JobTable, parse_range
-from .media_artifacts import MediaArtifactError, MediaArtifactStore, MAX_ARTIFACT_BYTES, CHUNK_BYTES
+from .media_artifacts import CHUNK_BYTES, MAX_ARTIFACT_BYTES, MediaArtifactError, MediaArtifactStore
 from .voice_runtime import VoiceRuntimeError, VoiceRuntimeManager, transcript_srt
 
 

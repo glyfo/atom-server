@@ -79,7 +79,8 @@ def _loudness(path: Path) -> dict[str, float | str | None]:
         return {"integrated_lufs": None, "true_peak_dbtp": None, "loudness_range_lu": None, "measurement": "unavailable"}
     try:
         values = json.loads(matches[-1])
-        number = lambda key: float(values[key]) if values.get(key) not in (None, "-inf", "inf", "nan") else None
+        def number(key: str) -> float | None:
+            return float(values[key]) if values.get(key) not in (None, "-inf", "inf", "nan") else None
         return {"integrated_lufs": number("input_i"), "true_peak_dbtp": number("input_tp"), "loudness_range_lu": number("input_lra"), "measurement": "ebur128-analysis; no loudness target applied"}
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
         return {"integrated_lufs": None, "true_peak_dbtp": None, "loudness_range_lu": None, "measurement": "unavailable"}

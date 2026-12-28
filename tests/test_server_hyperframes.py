@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from atom_server import hyperframes as server_hyperframes
 from atom_server import config as server_config
 from atom_server import deployment as server_deployment
+from atom_server import hyperframes as server_hyperframes
 from atom_server import processes as server_processes
 from atom_server.hyperframes import (
     HyperFramesServiceError,

@@ -74,7 +74,7 @@ def _synthesize(seconds: float, seed: int) -> list[float]:
         chord += 1
     peak = max(max(map(abs, left)), max(map(abs, right)), 1e-9)
     mixed: list[float] = []
-    for l_value, r_value in zip(left, right):
+    for l_value, r_value in zip(left, right, strict=True):
         mixed.extend((l_value / peak * 0.5, r_value / peak * 0.5))
     return mixed
 
@@ -97,7 +97,8 @@ def _levels(path: Path) -> dict[str, float | None]:
     matches = re.findall(r'\{\s*"input_i".*?\}', result.stderr, flags=re.DOTALL)
     try:
         values = json.loads(matches[-1])
-        number = lambda key: float(values[key]) if values.get(key) not in (None, "-inf", "inf", "nan") else None
+        def number(key: str) -> float | None:
+            return float(values[key]) if values.get(key) not in (None, "-inf", "inf", "nan") else None
         return {"integrated_lufs": number("input_i"), "true_peak_dbtp": number("input_tp")}
     except (IndexError, json.JSONDecodeError, KeyError, TypeError, ValueError):
         return {"integrated_lufs": None, "true_peak_dbtp": None}

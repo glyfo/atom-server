@@ -5,9 +5,10 @@ import argparse
 import difflib
 import json
 import re
+import shutil
 import subprocess
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
 def _tts_pipeline(models: Path, voice: str):
@@ -195,4 +196,4 @@ if __name__ == "__main__":
         raise SystemExit(main())
     except Exception as error:
         print(f"voice worker: {error}", file=sys.stderr)
-        raise SystemExit(1)
+        raise SystemExit(1) from None
