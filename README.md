@@ -25,6 +25,9 @@ The GPU node of [Atom](https://github.com/glyfo/atom): a Windows service that ru
 | Extraction | pull structured data out of a document | `POST /extract` | `nuextract-2.0-2b` |
 | Images | draw a picture from a prompt | `POST /v1/images/generations` | `z-image-turbo-q4` |
 | Video render | turn a HyperFrames project into an MP4 | `POST /jobs` (`kind: render`) | HyperFrames, on the GPU or the CPU |
+| Procedural soundtrack | make an original, deterministic PCM soundtrack and measure loudness | `POST /skills/run` (`skill: music.generate`) | Atom synthesis + FFmpeg on Windows CPU |
+| Voice synthesis | synthesize English or Spanish narration, with pronunciation checks | `POST /skills/run` (`skill: voice.synthesis`) | Kokoro-82M on Windows CPU |
+| Speech transcription | align a script to recognized speech and return SRT | `POST /skills/run` (`skill: speech.transcription`) | faster-whisper-small on Windows CPU |
 | Status | know if the node is up and ready | `GET /health`, `GET /ready`, `GET /status` | |
 
 Every call except pairing needs the token that `atom pair` issues.
@@ -36,6 +39,14 @@ Every call except pairing needs the token that `atom pair` issues.
 Atom keeps the HyperFrames Producer, engine and CLI pin at `0.10.15`, the release verified on the RTX node. Before a provider becomes ready, Atom verifies that all three installed packages match that pin; `/status.services.hyperframes` and `GET /skills` then expose the runtime report that was actually started. Every runtime version change requires an RTX canary before streaming capture can be enabled.
 
 The renderer remains one Atom-managed service: it listens only on loopback with a per-process bearer token, serializes renders, bounds worker requests in Atom, restricts render-page networking, and confirms hardware WebGL before it exposes `remote.gpu`. For production compositions, request `provider: "remote.gpu"` with `capture: "screenshot"`; this is the verified route for the current NVIDIA node. The release also includes the local Premium Effects library under `hyperframes/premium-effects/`.
+
+`music.generate` runs on the Windows node and returns a hash-checked WAV artifact with server-measured loudness. It uses deterministic synthesis and FFmpeg, not a video-generation model. The Factory's soundtrack generation Stage requires this remote Skill; it does not silently fall back to Mac synthesis.
+
+`audio.mix` also runs on the Windows node. The Factory streams the rendered MP4, narration WAV, and soundtrack WAV to the node; FFmpeg muxes and validates the result there, and Atom streams the MP4 back after verifying its hash. Input and output media are never embedded in the Skill JSON body.
+
+Kokoro and faster-whisper are installed into an isolated, versioned environment under the Atom workspace. The server prepares their pinned Python packages and model revisions during `atom start`; readiness includes package and model-file integrity checks. Factory voice synthesis returns a streamed WAV artifact, while speech transcription accepts an uploaded video artifact and returns script-aligned SRT. These Factory Skills never run local speech models on the client.
+
+Binary media transfer uses authenticated `POST /media/artifacts`, `GET /media/artifacts/<id>`, and `DELETE /media/artifacts/<id>`. Uploads stream directly to disk, are checked against their SHA-256, and are limited to 256 MiB per artifact. Artifacts expire after 24 hours; the client should delete them as soon as a remote Skill has consumed them.
 
 ## Keeping the node awake
 

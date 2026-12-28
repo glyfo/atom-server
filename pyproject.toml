@@ -37,7 +37,7 @@ version = { attr = "atom_server.__version__" }
 where = ["src"]
 
 [tool.setuptools.package-data]
-atom_server = ["atom.json"]
+atom_server = ["atom.json", "voice-models.json", "voice-requirements.txt", "voice-worker.py", "voice-download-models.py"]
 
 [tool.ruff]
 line-length = 160

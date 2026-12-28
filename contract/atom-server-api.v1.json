@@ -155,6 +155,83 @@
       "legacy": true
     },
     {
+      "id": "audio-mix-skill",
+      "method": "POST",
+      "path": "/skills/run",
+      "auth": true,
+      "status": [
+        200,
+        400,
+        404,
+        413,
+        503
+      ],
+      "request": {
+        "skill": "audio.mix",
+        "input": "uploaded video_artifact, voice_artifact, and music_artifact ids"
+      },
+      "response_required": [
+        "status",
+        "skill",
+        "output",
+        "execution",
+        "metadata"
+      ]
+    },
+    {
+      "id": "media-artifact-upload",
+      "method": "POST",
+      "path": "/media/artifacts",
+      "auth": true,
+      "status": [
+        201,
+        400,
+        413,
+        415,
+        422
+      ],
+      "request": {
+        "content_type": "application/octet-stream",
+        "maximum_bytes": "268435456",
+        "x_artifact_sha256": "optional SHA-256 hex digest"
+      },
+      "request_content_type": "application/octet-stream",
+      "response_required": [
+        "id",
+        "bytes",
+        "sha256"
+      ]
+    },
+    {
+      "id": "media-artifact-download",
+      "method": "GET",
+      "path": "/media/artifacts/{id}",
+      "auth": true,
+      "status": [
+        200,
+        404
+      ],
+      "response_content_type": "application/octet-stream",
+      "response_headers": [
+        "Content-Length",
+        "X-Artifact-SHA256"
+      ]
+    },
+    {
+      "id": "media-artifact-delete",
+      "method": "DELETE",
+      "path": "/media/artifacts/{id}",
+      "auth": true,
+      "status": [
+        200,
+        404
+      ],
+      "response_required": [
+        "id",
+        "deleted"
+      ]
+    },
+    {
       "id": "health-live",
       "method": "GET",
       "path": "/v2/health/live",

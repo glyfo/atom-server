@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atom Server API",
-    "version": "0.6.26",
+    "version": "0.6.27",
     "description": "What the Atom client may rely on from an Atom Server. A change to a path, a field or a status here must break a test on both sides.",
     "license": {
       "name": "Apache-2.0",
@@ -315,11 +315,122 @@
     },
     "/skills/run": {
       "post": {
-        "operationId": "skill-run",
-        "summary": "skill run",
+        "operationId": "audio-mix-skill",
+        "summary": "audio mix skill",
         "responses": {
           "200": {
-            "description": "OK"
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "skill",
+                    "output",
+                    "execution",
+                    "metadata"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "400"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "413": {
+            "description": "413"
+          },
+          "503": {
+            "description": "Not ready"
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "skill": {
+                    "description": "audio.mix"
+                  },
+                  "input": {
+                    "description": "uploaded video_artifact, voice_artifact, and music_artifact ids"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/artifacts": {
+      "post": {
+        "operationId": "media-artifact-upload",
+        "summary": "media artifact upload",
+        "responses": {
+          "201": {
+            "description": "201"
+          },
+          "400": {
+            "description": "400"
+          },
+          "413": {
+            "description": "413"
+          },
+          "415": {
+            "description": "415"
+          },
+          "422": {
+            "description": "422"
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/media/artifacts/{id}": {
+      "get": {
+        "operationId": "media-artifact-download",
+        "summary": "media artifact download",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
           },
           "404": {
             "description": "Not found"
@@ -332,8 +443,38 @@
           {
             "bearer": []
           }
-        ],
-        "deprecated": true
+        ]
+      },
+      "delete": {
+        "operationId": "media-artifact-delete",
+        "summary": "media artifact delete",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "deleted"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "401": {
+            "description": "Missing or invalid token"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/v2/health/live": {

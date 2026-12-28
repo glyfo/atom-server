@@ -103,6 +103,111 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(catalog["image.generate"]["location"], "windows-gpu")
         self.assertEqual(catalog["motion.typography"]["location"], "windows-cpu")
         self.assertEqual(catalog["motion.image"]["location"], "windows-gpu")
+        self.assertEqual(catalog["music.generate"]["location"], "windows-cpu")
+        self.assertEqual(catalog["audio.mix"]["location"], "windows-cpu")
+
+    def test_media_artifact_upload_download_hash_and_delete(self):
+        import hashlib
+        self.start_server()
+        data = b"atom-remote-media-artifact" * 1000
+        expected = hashlib.sha256(data).hexdigest()
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        connection.request("POST", "/media/artifacts", body=data, headers={
+            "Authorization": "Bearer " + self.token,
+            "Content-Type": "application/octet-stream",
+            "Content-Length": str(len(data)),
+            "X-Artifact-SHA256": expected,
+        })
+        uploaded = connection.getresponse()
+        result = json.loads(uploaded.read())
+        self.assertEqual(201, uploaded.status)
+        self.assertEqual({"bytes": len(data), "sha256": expected}, {"bytes": result["bytes"], "sha256": result["sha256"]})
+        connection.close()
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        connection.request("GET", "/media/artifacts/" + result["id"], headers={"Authorization": "Bearer " + self.token})
+        downloaded = connection.getresponse()
+        self.assertEqual(200, downloaded.status)
+        self.assertEqual(expected, downloaded.getheader("X-Artifact-SHA256"))
+        self.assertEqual(data, downloaded.read())
+        connection.close()
+        status, deleted = self.request("DELETE", "/media/artifacts/" + result["id"])
+        self.assertEqual(200, status)
+        self.assertTrue(deleted["deleted"])
+
+    def test_media_artifact_upload_refuses_a_hash_mismatch(self):
+        self.start_server()
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        connection.request("POST", "/media/artifacts", body=b"audio", headers={
+            "Authorization": "Bearer " + self.token,
+            "Content-Type": "application/octet-stream",
+            "Content-Length": "5",
+            "X-Artifact-SHA256": "0" * 64,
+        })
+        response = connection.getresponse()
+        self.assertEqual(422, response.status)
+        self.assertEqual("media_artifact_hash_mismatch", json.loads(response.read())["error"]["code"])
+        connection.close()
+
+    def test_audio_mix_skill_consumes_artifacts_and_returns_a_remote_mp4_reference(self):
+        import hashlib
+        self.start_server()
+        ids = {}
+        for name, extension, data in (("video_artifact", ".mp4", b"input-video"), ("voice_artifact", ".wav", b"input-voice"), ("music_artifact", ".wav", b"input-music")):
+            connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+            connection.request("POST", "/media/artifacts", body=data, headers={
+                "Authorization": "Bearer " + self.token,
+                "Content-Type": "application/octet-stream",
+                "Content-Length": str(len(data)),
+                "X-Artifact-SHA256": hashlib.sha256(data).hexdigest(),
+                "X-Artifact-Extension": extension,
+            })
+            response = connection.getresponse()
+            ids[name] = json.loads(response.read())["id"]
+            self.assertEqual(201, response.status)
+            connection.close()
+
+        def fake_mix(_video, _voice, output, **_options):
+            data = b"remote-mixed-video"
+            output.write_bytes(data)
+            return {"status": "succeeded", "path": str(output), "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest(), "audio": {"measured_levels": {"integrated_lufs": -16}}}
+
+        with patch.object(server_api._audio, "mix_audio", side_effect=fake_mix):
+            connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+            connection.request("POST", "/skills/run", body=json.dumps({"skill": "audio.mix", "input": ids}), headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
+            response = connection.getresponse()
+            result = json.loads(response.read())
+        self.assertEqual(200, response.status)
+        self.assertEqual("windows-cpu", result["execution"]["location"])
+        self.assertEqual(".mp4", result["output"]["artifact"]["extension"])
+        self.assertEqual(hashlib.sha256(b"remote-mixed-video").hexdigest(), result["output"]["artifact"]["sha256"])
+        connection.close()
+
+    def test_voice_synthesis_runs_on_the_server_and_returns_a_wav_artifact(self):
+        import wave
+        self.start_server()
+        def fake_run(_action, request, *, timeout):
+            path = Path(request["output"])
+            with wave.open(str(path), "wb") as output:
+                output.setnchannels(1); output.setsampwidth(2); output.setframerate(48000); output.writeframes(b"\\0\\0" * 48000)
+            return {"status": "succeeded", "voice": "ef_dora", "duration_seconds": 1.0, "pronunciation": {"suspects_before": 0}}
+        with patch.object(self.server.voice_runtime, "status", return_value={"ready": True}), patch.object(self.server.voice_runtime, "run", side_effect=fake_run):
+            status, body = self.request("POST", "/skills/run", json.dumps({"skill": "voice.synthesis", "input": {"text": "Hola", "language": "es", "pace_wpm": 145, "target_seconds": 5}}))
+        self.assertEqual(200, status)
+        self.assertEqual("windows-cpu", body["execution"]["location"])
+        self.assertEqual(".wav", body["output"]["artifact"]["extension"])
+        self.assertEqual("ef_dora", body["metadata"]["voice"])
+
+    def test_speech_transcription_uses_server_models_and_returns_aligned_subtitles(self):
+        import io
+        self.start_server()
+        uploaded = self.server.media_artifacts.store(io.BytesIO(b"test video"), len(b"test video"), None, ".mp4")
+        segments = [{"text": "Hola mundo", "start": 0.0, "end": 1.0, "words": [{"word": "Hola", "start": 0.0, "end": 0.45}, {"word": "mundo", "start": 0.5, "end": 1.0}]}]
+        with patch.object(self.server.voice_runtime, "status", return_value={"ready": True}), patch.object(self.server.voice_runtime, "run", return_value={"language": "es", "segments": segments}) as run, patch.object(server_api._audio, "_run"), patch.object(server_api._audio, "_probe", return_value={"format": {"duration": "2.0"}}):
+            status, body = self.request("POST", "/skills/run", json.dumps({"skill": "speech.transcription", "input": {"video_artifact": uploaded["id"], "script": "Hola mundo", "language": "es"}}))
+        self.assertEqual(200, status)
+        self.assertEqual("transcribe", run.call_args.args[0])
+        self.assertEqual("windows-cpu", body["execution"]["location"])
+        self.assertIn("Hola mundo", body["output"]["subtitles_srt"])
 
     def test_capabilities_advertise_remote_skill_and_gpu_diagnostics(self):
         status, body = self.request("GET", "/capabilities")
@@ -110,6 +215,7 @@ class AtomTestCase(unittest.TestCase):
         endpoints = body["endpoints"]
         self.assertEqual(endpoints["skills"], "GET /skills")
         self.assertEqual(endpoints["skill_execution"], "POST /skills/run")
+        self.assertEqual(endpoints["media_artifacts"], "POST, GET, DELETE /media/artifacts")
         self.assertEqual(endpoints["gpu_graphics_status"], "GET /graphics/status")
         self.assertEqual(body["remote_skills"]["execution_host"], "atom-server")
 
@@ -893,7 +999,7 @@ class AtomTestCase(unittest.TestCase):
             self.assertEqual(server_cli.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
         self.assertEqual(status["server"], {"status": "running", "version": server_config.SERVER_VERSION, "address": "http://192.168.1.50:9077"})
-        self.assertEqual(status["capabilities"], {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready", "text_to_video": "ready", "image_to_video": "ready"})
+        self.assertEqual(status["capabilities"], {"text": "ready", "code": "ready", "decision": "ready", "extraction": "ready", "image": "ready", "video": "ready", "text_to_video": "ready", "image_to_video": "ready", "voice": "blocked", "transcription": "blocked"})
         self.assertEqual(status["inference"]["text_acceleration"]["status"], "unknown")
 
     def test_a_text_runtime_that_an_image_released_is_idle_and_not_blocked(self):
@@ -934,7 +1040,7 @@ class AtomTestCase(unittest.TestCase):
             self.assertEqual(server_cli.cli_status(self.workspace), 0)
         status = json.loads(output.getvalue())
         self.assertEqual(status["server"], {"status": "running", "version": server_config.SERVER_VERSION, "address": None})
-        self.assertEqual(status["capabilities"], {"text": "blocked", "code": "blocked", "decision": "blocked", "extraction": "blocked", "image": "blocked", "video": "blocked", "text_to_video": "blocked", "image_to_video": "blocked"})
+        self.assertEqual(status["capabilities"], {"text": "blocked", "code": "blocked", "decision": "blocked", "extraction": "blocked", "image": "blocked", "video": "blocked", "text_to_video": "blocked", "image_to_video": "blocked", "voice": "blocked", "transcription": "blocked"})
         self.assertEqual(status["inference"]["text_acceleration"]["status"], "unknown")
 
     def test_load_config_falls_back_when_a_saved_profile_is_not_registered(self):

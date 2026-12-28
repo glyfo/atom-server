@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
+import math
+import shutil
 import tempfile
 import threading
 import time
@@ -15,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config as _config
+from . import audio as _audio
 from . import deployment as _deployment
 from . import power as _power
 from . import status as _status
@@ -22,6 +26,8 @@ from . import system as _system
 from .gpu import GpuAdmissionGate, GpuSampler
 from .hyperframes import HyperFramesServiceError, HyperFramesServiceManager
 from .jobs import Job, JobCancelled, JobError, JobResult, JobTable, parse_range
+from .media_artifacts import MediaArtifactError, MediaArtifactStore, MAX_ARTIFACT_BYTES, CHUNK_BYTES
+from .voice_runtime import VoiceRuntimeError, VoiceRuntimeManager, transcript_srt
 
 
 def run_hyperframes_render(server: AtomHTTPServer, value: dict, owner: str = "", cancel: threading.Event | None = None, on_start: Callable[[], None] | None = None) -> dict:
@@ -81,10 +87,12 @@ class AtomHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     def __init__(self, address: tuple[str, int], workspace: Path):
         self.workspace = workspace; self.config = _config.load_config(workspace); self.credentials = _config.load_credentials(workspace)
-        self.pairing_lock = threading.Lock(); self.inference_lock = threading.Lock(); self.graphics_lock = threading.Lock(); self.image_lock = threading.Lock(); self.gpu_admission = GpuAdmissionGate(); self.graphics_status_lock = threading.Lock(); self.media_render_lock = threading.Lock(); self.image_runtime_lock = threading.Lock()
+        self.pairing_lock = threading.Lock(); self.inference_lock = threading.Lock(); self.graphics_lock = threading.Lock(); self.image_lock = threading.Lock(); self.audio_lock = threading.Lock(); self.gpu_admission = GpuAdmissionGate(); self.graphics_status_lock = threading.Lock(); self.media_render_lock = threading.Lock(); self.image_runtime_lock = threading.Lock()
         self.graphics_status_cache: dict[str, Any] | None = None; self.graphics_status_checked_at = 0.0
         self.deployments = _deployment.DeploymentManager(workspace, self.config)
         self.hyperframes = HyperFramesServiceManager(workspace, self.config)
+        self.voice_runtime = VoiceRuntimeManager(workspace)
+        self.media_artifacts = MediaArtifactStore(workspace / "media-artifacts")
         self.jobs = JobTable(workspace / "jobs")
         self._watchdog_stop = threading.Event()
         threading.Thread(target=self._watch, name="atom-watchdog", daemon=True).start()
@@ -127,6 +135,14 @@ class AtomHTTPServer(ThreadingHTTPServer):
             self.graphics_status_cache = result
             self.graphics_status_checked_at = time.monotonic()
             return dict(result)
+
+
+def _file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for chunk in iter(lambda: source.read(CHUNK_BYTES), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 class JobShim:
@@ -202,6 +218,7 @@ class AtomHandler(BaseHTTPRequestHandler):
         if len(body) > 1024 * 1024 or elapsed > 5:
             _config.log_event("response delivered", path=self.path, status=status, bytes=len(body), seconds=round(elapsed, 1))
     def _error(self, error: _config.AtomError) -> None: self._json(error.status, {"error": {"code": error.code, "message": str(error)}})
+    def _media_artifact_error(self, error: MediaArtifactError) -> None: self._error(_config.AtomError(str(error), error.status, error.code))
     def _authorized(self) -> bool:
         header = self.headers.get("Authorization", ""); prefix = "Bearer "
         return header.startswith(prefix) and _config.token_is_valid(_config.load_credentials(self.server.workspace), header[len(prefix):])
@@ -218,11 +235,66 @@ class AtomHandler(BaseHTTPRequestHandler):
     def _guard(self) -> bool:
         if not self._authorized(): self._json(401, {"error": {"code": "unauthorized", "message": "Bearer token required"}}); return False
         return True
+    def _media_upload(self) -> None:
+        if self.headers.get_content_type() != "application/octet-stream":
+            raise _config.AtomError("Media artifacts must use application/octet-stream", 415, "media_content_type_invalid")
+        try:
+            length = int(self.headers.get("Content-Length", "-1"))
+        except ValueError:
+            raise _config.AtomError("Content-Length is invalid", 400, "invalid_content_length") from None
+        if length < 0:
+            raise _config.AtomError("Content-Length is required", 411, "content_length_required")
+        if length > MAX_ARTIFACT_BYTES:
+            raise _config.AtomError(f"Media artifact exceeds {MAX_ARTIFACT_BYTES // (1024 * 1024)} MiB", 413, "media_artifact_too_large")
+        try:
+            result = self.server.media_artifacts.store(self.rfile, length, self.headers.get("X-Artifact-SHA256"), self.headers.get("X-Artifact-Extension", ".bin"))
+        except MediaArtifactError as error:
+            self._media_artifact_error(error)
+            return
+        except OSError as error:
+            raise _config.AtomError(f"Could not store media artifact: {error}", 500, "media_artifact_storage_failed") from error
+        _config.log_event("media artifact uploaded", artifact=result["id"], bytes=result["bytes"], sha256=result["sha256"], request=self.request_id)
+        self._json(201, result, no_store=True)
+    def _media_download(self, artifact_id: str) -> None:
+        try:
+            path = self.server.media_artifacts.path(artifact_id)
+        except MediaArtifactError as error:
+            self._media_artifact_error(error)
+            return
+        digest = hashlib.sha256()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(path.stat().st_size))
+        self.send_header("X-Artifact-SHA256", _file_sha256(path))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Request-Id", self.request_id)
+        self.end_headers()
+        started = time.monotonic()
+        try:
+            with path.open("rb") as source:
+                for chunk in iter(lambda: source.read(CHUNK_BYTES), b""):
+                    digest.update(chunk)
+                    self.wfile.write(chunk)
+            self.wfile.flush()
+        except (OSError, TimeoutError) as error:
+            _config.log_event("media artifact download failed", artifact=artifact_id, bytes=path.stat().st_size, seconds=round(time.monotonic() - started, 1), reason=type(error).__name__)
+            self.close_connection = True
+            return
+        _config.log_event("media artifact downloaded", artifact=artifact_id, bytes=path.stat().st_size, seconds=round(time.monotonic() - started, 1), sha256=digest.hexdigest())
+    def _media_delete(self, artifact_id: str) -> None:
+        try:
+            self.server.media_artifacts.delete(artifact_id)
+        except MediaArtifactError as error:
+            self._media_artifact_error(error)
+            return
+        self._json(200, {"id": artifact_id, "deleted": True}, no_store=True)
     def do_GET(self) -> None:
         self._begin()
         if not self._guard(): return
         try:
-            if self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "package": _config.SERVER_PACKAGE, "version": _config.SERVER_VERSION, "api_version": _config.API_VERSION})
+            if self.path.startswith("/media/artifacts/"):
+                self._media_download(self.path.split("?", 1)[0].removeprefix("/media/artifacts/"))
+            elif self.path == "/health": self._json(200, {"status": "ok", "id": self.server.config["id"], "package": _config.SERVER_PACKAGE, "version": _config.SERVER_VERSION, "api_version": _config.API_VERSION})
             elif self.path == "/logs": self._logs()
             elif self.path == "/system":
                 system = _system.discover_system(self.server.config, self.server.workspace)
@@ -234,7 +306,7 @@ class AtomHandler(BaseHTTPRequestHandler):
                 self._json(200, system)
             elif self.path == "/status":
                 report = _status.node_status(self.server.workspace, self.server.config)
-                report["services"] = {"hyperframes": self.server.hyperframes.status()}
+                report["services"] = {"hyperframes": self.server.hyperframes.status(), "voice": self.server.voice_runtime.status()}
                 report["api_version"] = _config.API_VERSION
                 report["activity"] = self._activity()
                 report["power"] = _power.status()
@@ -297,7 +369,7 @@ class AtomHandler(BaseHTTPRequestHandler):
         catalog = self.server.config.get("deployments", {}).get("models", {})
         self._json(200, {"installed": [{"id": key, **value} for key, value in state.get("models", {}).items()], "available": external, "external": bool(external), "catalog": [{"id": key, "role": value.get("role", "text"), "version": value.get("version"), "installed": key in state.get("models", {}), "mmproj_model": value.get("mmproj_model")} for key, value in catalog.items() if isinstance(value, dict) and value.get("role") != "artifact"]})
     def _capabilities(self) -> None:
-        self._json(200, {"provider": "atom", "api_compatibility": "OpenAI chat completions plus Atom inference and remote Skill endpoints", "endpoints": {"agent": "POST /v1/chat/completions", "decision": "POST /decide", "extraction": "POST /extract", "image": "POST /image", "video": "POST /video", "skills": "GET /skills", "skill_execution": "POST /skills/run", "gpu_graphics_status": "GET /graphics/status"}, "models": {"agent": self.server.config.get("models", {}).get("agent", self.server.config.get("default_model")), "decision": self.server.config.get("models", {}).get("decision", []), "extraction": self.server.config.get("models", {}).get("extraction")}, "decision_protocol": "System One via llama.cpp /v1/systemone", "image_profile": self.server.config.get("image", {}).get("default_profile"), "video_profile": self.server.config.get("video", {}).get("default_profile"), "remote_skills": {"execution_host": "atom-server", "image_generation": "stable-diffusion.cpp/CUDA", "image_motion": "Chromium WebGL2/ANGLE-D3D11", "hyperframes_rendering": "HyperFrames Producer with remote.cpu and remote.gpu providers", "motion_planning": "Atom CPU"}})
+        self._json(200, {"provider": "atom", "api_compatibility": "OpenAI chat completions plus Atom inference and remote Skill endpoints", "endpoints": {"agent": "POST /v1/chat/completions", "decision": "POST /decide", "extraction": "POST /extract", "image": "POST /image", "video": "POST /video", "skills": "GET /skills", "skill_execution": "POST /skills/run", "media_artifacts": "POST, GET, DELETE /media/artifacts", "gpu_graphics_status": "GET /graphics/status"}, "models": {"agent": self.server.config.get("models", {}).get("agent", self.server.config.get("default_model")), "decision": self.server.config.get("models", {}).get("decision", []), "extraction": self.server.config.get("models", {}).get("extraction")}, "decision_protocol": "System One via llama.cpp /v1/systemone", "image_profile": self.server.config.get("image", {}).get("default_profile"), "video_profile": self.server.config.get("video", {}).get("default_profile"), "remote_skills": {"execution_host": "atom-server", "image_generation": "stable-diffusion.cpp/CUDA", "image_motion": "Chromium WebGL2/ANGLE-D3D11", "hyperframes_rendering": "HyperFrames Producer with remote.cpu and remote.gpu providers", "motion_planning": "Atom CPU", "music_generation": "Atom procedural synthesis plus FFmpeg", "voice_synthesis": "Kokoro-82M on Windows CPU", "speech_transcription": "faster-whisper-small on Windows CPU"}})
     def _skills(self) -> None:
         probe = _system.image_probe(self.server.config)
         image_ready = bool(probe.get("model_api") and probe.get("models"))
@@ -307,7 +379,11 @@ class AtomHandler(BaseHTTPRequestHandler):
             motion_skills = ()
         graphics = self.server.graphics_status()
         graphics_status = "ready" if graphics.get("gpu_accelerated") else "unverified" if graphics.get("status") == "unverified" else "blocked"
-        skills = [{"id": "image.generate", "status": "ready" if image_ready else "blocked", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda"}, {"id": "motion.image", "status": graphics_status, "location": "windows-gpu", "backend": graphics.get("backend"), "device": graphics.get("renderer"), "reason": graphics.get("reason")}]
+        audio_ready = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
+        audio_reason = None if audio_ready else "FFmpeg and FFprobe are required"
+        voice = self.server.voice_runtime.status()
+        voice_status = "ready" if voice["ready"] else "blocked"
+        skills = [{"id": "image.generate", "status": "ready" if image_ready else "blocked", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda"}, {"id": "motion.image", "status": graphics_status, "location": "windows-gpu", "backend": graphics.get("backend"), "device": graphics.get("renderer"), "reason": graphics.get("reason")}, {"id": "music.generate", "status": "ready" if audio_ready else "blocked", "location": "windows-cpu", "backend": "atom-procedural-ffmpeg", "reason": audio_reason}, {"id": "audio.mix", "status": "ready" if audio_ready else "blocked", "location": "windows-cpu", "backend": "ffmpeg", "reason": audio_reason}, {"id": "voice.synthesis", "status": voice_status, "location": "windows-cpu", "backend": "kokoro-82m", "models": voice.get("models", {}), "reason": voice.get("detail")}, {"id": "speech.transcription", "status": voice_status, "location": "windows-cpu", "backend": "faster-whisper-small", "models": voice.get("models", {}), "reason": voice.get("detail")}]
         skills.extend({"id": name, "status": "ready", "location": "windows-cpu", "backend": "atom-motion-plan"} for name in motion_skills)
         rendering = self.server.hyperframes.status()
         cpu_provider = rendering["providers"].get("remote.cpu", {})
@@ -331,6 +407,111 @@ class AtomHandler(BaseHTTPRequestHandler):
             result["skill"] = "image.generate"
             result["execution"] = {"host": "atom-server", "platform": "windows", "location": "windows-gpu", "backend": "stable-diffusion.cpp/cuda", "elapsed_ms": round((time.monotonic() - started) * 1000), "gpu": result.pop("gpu_metrics", {}), "resource_policy": result.pop("resource_policy", {})}
             self._json(200, result)
+            return
+        if skill == "music.generate":
+            from .music import MusicError, generate
+            seconds, seed = value.get("seconds"), value.get("seed", 7)
+            if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or isinstance(seed, bool) or not isinstance(seed, int):
+                raise _config.AtomError("input.seconds must be a number and input.seed must be an integer", 400, "skill_input_invalid")
+            started = time.monotonic()
+            try:
+                with self.server.audio_lock:
+                    audio, report = generate(float(seconds), seed)
+            except MusicError as error:
+                raise _config.AtomError(str(error), error.status, error.code) from error
+            try:
+                with tempfile.TemporaryDirectory(prefix="atom-music-") as temporary:
+                    output_path = Path(temporary) / "soundtrack.wav"
+                    output_path.write_bytes(audio)
+                    with output_path.open("rb") as soundtrack:
+                        artifact = self.server.media_artifacts.store(soundtrack, len(audio), hashlib.sha256(audio).hexdigest(), ".wav")
+            except (MediaArtifactError, OSError) as error:
+                status = error.status if isinstance(error, MediaArtifactError) else 500
+                code = error.code if isinstance(error, MediaArtifactError) else "media_artifact_storage_failed"
+                raise _config.AtomError(f"Could not store the generated soundtrack: {error}", status, code) from error
+            result = {"status": "completed", "skill": skill, "output": {"artifact": artifact}, "execution": {"host": "atom-server", "platform": "windows", "location": "windows-cpu", "backend": "atom-procedural-ffmpeg", "elapsed_ms": round((time.monotonic() - started) * 1000)}, "metadata": report}
+            self._json(200, result, no_store=True)
+            return
+        if skill == "audio.mix":
+            if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+                raise _config.AtomError("audio.mix requires FFmpeg and FFprobe on Atom Server", 503, "audio_runtime_unavailable")
+            input_ids = {name: value.get(name) for name in ("video_artifact", "voice_artifact", "music_artifact")}
+            if any(not isinstance(item, str) for item in input_ids.values()):
+                raise _config.AtomError("audio.mix requires video_artifact, voice_artifact, and music_artifact ids", 400, "skill_input_invalid")
+            started = time.monotonic()
+            try:
+                video, voice, music = (self.server.media_artifacts.path(str(input_ids[name])) for name in ("video_artifact", "voice_artifact", "music_artifact"))
+                with tempfile.TemporaryDirectory(prefix="atom-audio-mix-") as temporary:
+                    output_path = Path(temporary) / "video.mp4"
+                    with self.server.audio_lock:
+                        report = _audio.mix_audio(video, voice, output_path, music=music, duration_policy="fit")
+                    report.pop("path", None)
+                    for source_name in ("voice", "music"):
+                        if isinstance(report.get("audio", {}).get(source_name), dict):
+                            report["audio"][source_name].pop("path", None)
+                    with output_path.open("rb") as audio_file:
+                        artifact = self.server.media_artifacts.store(audio_file, output_path.stat().st_size, report.get("sha256"), ".mp4")
+            except MediaArtifactError as error:
+                raise _config.AtomError(str(error), error.status, error.code) from error
+            except _audio.MediaAudioError as error:
+                raise _config.AtomError(str(error), 400, "audio_mix_failed") from error
+            except OSError as error:
+                raise _config.AtomError(f"Could not store the mixed MP4: {error}", 500, "media_artifact_storage_failed") from error
+            result = {"status": "completed", "skill": skill, "output": {"artifact": artifact}, "execution": {"host": "atom-server", "platform": "windows", "location": "windows-cpu", "backend": "ffmpeg", "elapsed_ms": round((time.monotonic() - started) * 1000)}, "metadata": report}
+            self._json(200, result, no_store=True)
+            return
+        if skill == "voice.synthesis":
+            text, language, pace, target = value.get("text"), value.get("language"), value.get("pace_wpm", 145), value.get("target_seconds")
+            if not isinstance(text, str) or not text.strip() or len(text) > 20000:
+                raise _config.AtomError("voice.synthesis input.text must contain 1 to 20000 characters", 400, "skill_input_invalid")
+            if language not in ("en", "es") or isinstance(pace, bool) or not isinstance(pace, int) or not 80 <= pace <= 300 or isinstance(target, bool) or not isinstance(target, (int, float)) or not math.isfinite(float(target)) or not 0 < float(target) <= 600:
+                raise _config.AtomError("voice.synthesis requires language en/es, pace_wpm 80-300, and target_seconds 0-600", 400, "skill_input_invalid")
+            if not self.server.voice_runtime.status()["ready"]:
+                raise _config.AtomError("Kokoro and faster-whisper are not ready on Atom Server. Run atom start to prepare voice models.", 503, "voice_runtime_unavailable")
+            started = time.monotonic()
+            try:
+                with tempfile.TemporaryDirectory(prefix="atom-voice-") as temporary, self.server.audio_lock:
+                    output_path = Path(temporary) / "voice.wav"
+                    report = self.server.voice_runtime.run("narrate", {"text": text, "output": str(output_path), "language": language, "pace": pace, "target_seconds": float(target)}, timeout=7200)
+                    if not output_path.is_file() or output_path.stat().st_size < 44:
+                        raise VoiceRuntimeError("Kokoro returned an empty narration WAV")
+                    with output_path.open("rb") as output_audio:
+                        header = output_audio.read(12)
+                    if not header.startswith(b"RIFF") or header[8:12] != b"WAVE":
+                        raise VoiceRuntimeError("Kokoro returned an invalid narration WAV")
+                    with output_path.open("rb") as output_audio:
+                        artifact = self.server.media_artifacts.store(output_audio, output_path.stat().st_size, None, ".wav")
+            except VoiceRuntimeError as error:
+                raise _config.AtomError(str(error), 502, "voice_inference_failed") from error
+            except (MediaArtifactError, OSError) as error:
+                status = error.status if isinstance(error, MediaArtifactError) else 500
+                code = error.code if isinstance(error, MediaArtifactError) else "media_artifact_storage_failed"
+                raise _config.AtomError(f"Could not store the voice artifact: {error}", status, code) from error
+            self._json(200, {"status": "completed", "skill": skill, "output": {"artifact": artifact}, "execution": {"host": "atom-server", "platform": "windows", "location": "windows-cpu", "backend": "kokoro-82m+faster-whisper-small", "elapsed_ms": round((time.monotonic() - started) * 1000)}, "metadata": report}, no_store=True)
+            return
+        if skill == "speech.transcription":
+            video_id, script, language = value.get("video_artifact"), value.get("script"), value.get("language")
+            if not isinstance(video_id, str) or not isinstance(script, str) or not script.strip() or len(script) > 20000 or language not in ("en", "es"):
+                raise _config.AtomError("speech.transcription requires video_artifact id, script text, and language en/es", 400, "skill_input_invalid")
+            if not self.server.voice_runtime.status()["ready"]:
+                raise _config.AtomError("faster-whisper is not ready on Atom Server. Run atom start to prepare voice models.", 503, "voice_runtime_unavailable")
+            started = time.monotonic()
+            try:
+                video_path = self.server.media_artifacts.path(video_id)
+                with tempfile.TemporaryDirectory(prefix="atom-transcription-") as temporary, self.server.audio_lock:
+                    root = Path(temporary)
+                    audio_path = root / "speech.wav"
+                    _audio._run([shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(video_path), "-vn", "-ac", "1", "-ar", "16000", str(audio_path)])
+                    duration = _audio._duration(_audio._probe(video_path))
+                    report = self.server.voice_runtime.run("transcribe", {"input": str(audio_path), "language": language}, timeout=7200)
+                    subtitles, alignment = transcript_srt(script, report.get("segments", []), duration)
+                    if not subtitles:
+                        raise VoiceRuntimeError("The narration could not be matched to the speech in the video")
+            except MediaArtifactError as error:
+                raise _config.AtomError(str(error), error.status, error.code) from error
+            except (VoiceRuntimeError, _audio.MediaAudioError) as error:
+                raise _config.AtomError(str(error), 502, "speech_transcription_failed") from error
+            self._json(200, {"status": "completed", "skill": skill, "output": {"subtitles_srt": subtitles}, "execution": {"host": "atom-server", "platform": "windows", "location": "windows-cpu", "backend": "faster-whisper-small", "elapsed_ms": round((time.monotonic() - started) * 1000)}, "metadata": {"language": report.get("language", language), "segments": len(report.get("segments", [])), "alignment": alignment, "video_duration_seconds": duration}}, no_store=True)
             return
         if skill in {"motion.image", "graphics.webgl-motion"}:
             try:
@@ -413,6 +594,11 @@ class AtomHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._begin()
         try:
+            if self.path.split("?", 1)[0] == "/media/artifacts":
+                self.close_connection = True
+                if self._guard():
+                    self._media_upload()
+                return
             body = self._body(_config.MAX_SKILL_BODY if self.path == "/skills/run" else _config.MAX_BODY)
             if self.path == "/pair":
                 self._pair(body)
@@ -438,6 +624,9 @@ class AtomHandler(BaseHTTPRequestHandler):
         self._begin()
         if not self._guard(): return
         try:
+            if self.path.startswith("/media/artifacts/"):
+                self._media_delete(self.path.split("?", 1)[0].removeprefix("/media/artifacts/"))
+                return
             if not self.path.startswith("/jobs/"): raise _config.AtomError("Endpoint not found", 404, "not_found")
             try: job = self.server.jobs.cancel(self.path.split("?", 1)[0][6:])
             except JobError as error: raise _config.AtomError(str(error), error.status, error.code) from error

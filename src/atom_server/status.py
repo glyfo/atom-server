@@ -9,6 +9,7 @@ from typing import Any
 
 from . import config as _config
 from . import system as _system
+from .voice_runtime import VoiceRuntimeManager
 
 
 def server_running(config: dict) -> bool:
@@ -115,6 +116,10 @@ def node_status(workspace: Path, config: dict) -> dict[str, Any]:
         "text_to_video": capability_status(video, "text-to-video"),
         "image_to_video": capability_status(image_video, "image-to-video"),
     }
+    voice = VoiceRuntimeManager(workspace).status()
+    voice_service = {"status": "ready" if voice["ready"] else "blocked", "detail": str(voice.get("detail") or "")}
+    capabilities["voice"] = capability_status(voice_service, "voice synthesis")
+    capabilities["transcription"] = capability_status(voice_service, "speech transcription")
     addresses = mac_connection_urls(config)
     report = {
         "server": {"status": "running" if server_running(config) else "stopped", "version": _config.SERVER_VERSION, "address": addresses[0] if addresses else None},

@@ -25,6 +25,8 @@ def build(contract: dict) -> dict:
             response: dict = {"description": DESCRIPTIONS.get(code, str(code))}
             if code in (200, 202) and endpoint.get("response_required"):
                 response["content"] = {"application/json": {"schema": {"type": "object", "required": endpoint["response_required"]}}}
+            elif code == 200 and endpoint.get("response_content_type"):
+                response["content"] = {endpoint["response_content_type"]: {"schema": {"type": "string", "format": "binary"}}}
             responses[str(code)] = response
         responses["401"] = {"description": "Missing or invalid token"}
         operation: dict = {"operationId": endpoint["id"], "summary": endpoint["id"].replace("-", " "), "responses": responses}
@@ -34,7 +36,9 @@ def build(contract: dict) -> dict:
             operation["deprecated"] = True
         if endpoint.get("standard"):
             operation["description"] = f"Follows the {endpoint['standard']}."
-        if endpoint.get("request"):
+        if endpoint.get("request_content_type"):
+            operation["requestBody"] = {"content": {endpoint["request_content_type"]: {"schema": {"type": "string", "format": "binary"}}}}
+        elif endpoint.get("request"):
             properties = {name: {"description": str(text)} for name, text in endpoint["request"].items()}
             operation["requestBody"] = {"content": {"application/json": {"schema": {"type": "object", "properties": properties}}}}
         paths.setdefault(endpoint["path"], {})[endpoint["method"].lower()] = operation

@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "src" / "atom_server"
 # bottom to top: a module imports only the ones before it
-LAYERS = ["config", "power", "processes", "jobs", "gpu", "graphics", "motion", "system", "hyperframes", "deployment", "status", "api", "cli"]
+LAYERS = ["config", "power", "processes", "jobs", "gpu", "graphics", "motion", "music", "media_artifacts", "audio", "system", "hyperframes", "voice_runtime", "deployment", "status", "api", "cli"]
 
 
 def imported_siblings(path: Path) -> set[str]:
@@ -47,7 +47,7 @@ class PackageTests(unittest.TestCase):
         self.assertEqual([], problems)
 
     def test_every_module_is_in_a_layer(self) -> None:
-        self.assertEqual(sorted(LAYERS), sorted(path.stem for path in PACKAGE.glob("*.py") if path.stem not in ("__init__", "__main__")))
+        self.assertEqual(sorted(LAYERS), sorted(path.stem for path in PACKAGE.glob("*.py") if path.stem not in ("__init__", "__main__", "voice-download-models", "voice-worker")))
 
 
 if __name__ == "__main__":

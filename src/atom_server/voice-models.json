@@ -1,0 +1,22 @@
+{
+  "schema": "atom.voice-models/v1",
+  "models": {
+    "tts": {
+      "id": "hexgrad/Kokoro-82M",
+      "revision": "f3ff3571791e39611d31c381e3a41a3af07b4987",
+      "license": "Apache-2.0",
+      "files": ["config.json", "kokoro-v1_0.pth", "voices/af_heart.pt", "voices/ef_dora.pt", "voices/em_alex.pt"],
+      "voices": {
+        "en": {"id": "af_heart", "language": "a"},
+        "es": {"id": "ef_dora", "language": "e"},
+        "es-male": {"id": "em_alex", "language": "e"}
+      }
+    },
+    "transcription": {
+      "id": "Systran/faster-whisper-small",
+      "revision": "536b0662742c02347bc0e980a01041f333bce120",
+      "license": "MIT",
+      "files": ["config.json", "model.bin", "tokenizer.json", "vocabulary.txt"]
+    }
+  }
+}

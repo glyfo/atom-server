@@ -63,6 +63,19 @@ class ServerContract(unittest.TestCase):
         connection.request("GET", "/status")
         self.assertEqual(CONTRACT["unauthenticated_status"], connection.getresponse().status)
 
+    def test_procedural_music_runs_on_the_server_and_returns_a_checked_artifact(self) -> None:
+        from atom_server import music
+        self.start_server()
+        artifact = b"RIFF" + b"\x00" * 4 + b"WAVE" + b"\x00" * 32
+        report = {"seconds": 6, "sample_rate": 48000, "channels": 2, "integrated_lufs": -26, "true_peak_dbtp": -5}
+        with patch.object(music, "generate", return_value=(artifact, report)):
+            status, _, body = self.raw("POST", "/skills/run", {"skill": "music.generate", "input": {"seconds": 6, "seed": 7}})
+        result = self.expect("skill-run", status, body)
+        self.assertEqual("windows-cpu", result["execution"]["location"])
+        self.assertEqual(report, result["metadata"])
+        self.assertEqual(".wav", result["output"]["artifact"]["extension"])
+        self.assertEqual(len(artifact), result["output"]["artifact"]["bytes"])
+
 
 if __name__ == "__main__":
     unittest.main()

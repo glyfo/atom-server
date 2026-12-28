@@ -2,6 +2,15 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.27
+
+- Adds the authenticated `music.generate` remote Skill. The Windows node creates deterministic, original procedural soundtrack WAVs with FFmpeg and returns a SHA-256 attestation plus loudness and peak measurements.
+- Adds authenticated, streamed binary artifact upload/download/delete with SHA-256 validation and a 24-hour expiry. Media artifacts are bounded at 256 MiB each, so MP4s do not need to be wrapped in JSON/base64 for later remote Skills.
+- Adds `audio.mix` on the Windows CPU. The remote Skill takes three uploaded media artifact ids, validates and mixes them with FFmpeg, then returns a checked MP4 artifact id for streamed download.
+- Provisions pinned Kokoro-82M and faster-whisper-small in a versioned, isolated Windows CPU runtime. Factory voice synthesis and speech transcription now run on the server, return authenticated media artifacts or timed SRT, and have no client-side model fallback.
+- Reports voice and transcription readiness only after every pinned package and model file has been installed and integrity-checked; rechecks model hashes if files change after installation.
+- Advertises remote music generation in `/skills` and `/capabilities`, with readiness tied to the node's FFmpeg installation.
+
 ## 0.6.24
 
 - Issues a fresh four-digit pairing code after full runtime/model preparation, so the code printed for connection does not expire while the installer waits for first-run downloads.

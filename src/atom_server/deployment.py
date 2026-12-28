@@ -16,6 +16,7 @@ from typing import Any
 from . import config as _config
 from . import processes as _processes
 from . import system as _system
+from .voice_runtime import VoiceRuntimeManager
 
 
 class DeploymentManager:
@@ -334,6 +335,8 @@ def prepare_services(workspace: Path) -> None:
         # device allocation, so fit-target remains free for upcoming images.
         start_managed_runtime(workspace, config, str(config["default_model"]))
         DeploymentManager(workspace, config).deploy_video_stack()
+        _config.log_event("preparing Kokoro and Whisper voice capabilities")
+        VoiceRuntimeManager(workspace).install()
         _system.refresh_image_model_catalog(config)
     except Exception as error:
         state = _config.load_state(workspace)
