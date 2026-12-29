@@ -78,7 +78,7 @@ irm https://raw.githubusercontent.com/glyfo/atom-server/main/install.ps1 | iex
 
 It installs the latest release, waits for the configured models and runtimes, verifies HyperFrames WebGL on NVIDIA, and starts the server. It prints the server version, IP, and a one-time numeric 4-digit pairing code. On the Mac: `atom connect --host <ip> --code <code>`. To install a given release, or not to start the server: save the script and run it with `-Version v0.5.0` or `-NoStart`.
 
-The installer downloads one release asset, `atom-server-<version>.zip`, and refuses it when it does not match the published `.sha256`. It keeps the node's identity, host and port when it updates an existing install, and it needs Python 3.10 or later.
+The installer resolves `latest` through GitHub's public release redirect, so selecting the current version does not consume GitHub REST API quota. It downloads one release asset, `atom-server-<version>.zip`, and refuses it when it does not match the published `.sha256`. It keeps the node's identity, host and port when it updates an existing install, and it needs Python 3.10 or later.
 
 The installer installs the exact `package-lock.json` and does not edit files inside `node_modules`. Windows' per-executable GPU preference and Atom's runtime WebGL probe remain the source of truth for GPU selection.
 

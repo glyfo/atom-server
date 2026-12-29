@@ -11,8 +11,12 @@ param(
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 if ($Version -eq "latest") {
-    $Version = (Invoke-RestMethod -UseBasicParsing -Uri "https://api.github.com/repos/glyfo/atom-server/releases/latest").tag_name
-    if (-not $Version) { throw "Could not find the latest Atom Server release." }
+    $latestRelease = Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/glyfo/atom-server/releases/latest"
+    $latestReleaseUri = $latestRelease.BaseResponse.ResponseUri
+    if (-not $latestReleaseUri) { $latestReleaseUri = $latestRelease.BaseResponse.RequestMessage.RequestUri }
+    $latestTag = [regex]::Match([string]$latestReleaseUri, '/releases/tag/(?<version>v[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?)$')
+    if (-not $latestTag.Success) { throw "Could not resolve the latest Atom Server release from GitHub's release redirect." }
+    $Version = $latestTag.Groups["version"].Value
 }
 $displayVersion = $Version -replace '^v', ''
 Write-Host "Installing Atom Server $displayVersion"
