@@ -29,6 +29,7 @@ jobs:
           mkdir build/hyperframes
           cp hyperframes/package.json hyperframes/package-lock.json hyperframes/server.mjs hyperframes/patch-engine-gpu.mjs build/hyperframes/
           cp -r hyperframes/premium-effects build/hyperframes/
+          rm -rf build/hyperframes/premium-effects/evidence
           cp -r contract LICENSE NOTICE build/
           (cd build && zip -qr "../${name}.zip" .)
           sha256sum "${name}.zip" > "${name}.zip.sha256"

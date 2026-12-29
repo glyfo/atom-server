@@ -16,6 +16,8 @@ def select_effects(scene: dict, theme: dict | None = None, project_id: str = "de
     seed = hashlib.sha256(f"{project_id}:{scene_id}".encode()).hexdigest()
     effect = ROLE_FALLBACKS[role]
     plan = {"scene_id": scene_id, "effects": [effect], "transition_out": TRANSITIONS[role], "fallback": [], "seed": seed, "theme": (theme or {}).get("id", "editorial-premium")}
+    if plan["transition_out"] == effect:  # assemble.py rejects one effect applied twice
+        del plan["transition_out"]
     composition_id = scene.get("composition_id")
     if composition_id is not None:
         if not isinstance(composition_id, str) or not composition_id:
@@ -62,7 +64,7 @@ def select_project(scenes: list[dict], theme: dict | None = None, project_id: st
         plan["effects"] = [chosen_effect] if chosen_effect else []
         if chosen_effect and chosen_effect != preferred_effect:
             plan["fallback"] = [chosen_effect]
-        preferred_transition = plan["transition_out"]
+        preferred_transition = TRANSITIONS[role]
         chosen_transition = choose(preferred_transition, "transition", role)
         if chosen_transition:
             plan["transition_out"] = chosen_transition

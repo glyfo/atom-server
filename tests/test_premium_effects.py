@@ -40,6 +40,15 @@ class PremiumEffectsTests(unittest.TestCase):
         self.assertEqual(["metric-grid"], first["effects"])
         self.assertEqual("whip-pan", first["transition_out"])
 
+    def test_every_role_selects_a_plan_that_assembles(self):
+        select = load_tool("select")
+        assemble = load_tool("assemble")
+        for role in ("hook", "proof", "process", "image", "cta"):
+            with self.subTest(role=role), tempfile.TemporaryDirectory() as temporary:
+                project = Path(temporary)
+                (project / "index.html").write_text('<html><body><main data-composition-id="one" data-duration="2"></main></body></html>')
+                assemble.assemble(LIBRARY, project, select.select_effects({"id": role, "role": role}))
+
     def test_selection_preserves_explicit_composition_binding(self):
         select = load_tool("select")
         plan = select.select_effects({"id": "proof-1", "role": "proof", "composition_id": "scene-proof"}, project_id="canary")

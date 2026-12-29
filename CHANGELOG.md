@@ -2,6 +2,12 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.29
+
+- Fixes premium effect plans for single `image` and `cta` scenes, which applied the same effect twice and could not be assembled.
+- Fixes `whip-pan` and `cinematic-zoom` used as exit transitions: their starting state (blur, offset or reduced opacity) no longer covers the whole scene.
+- Keeps local validation evidence out of the release archive.
+
 ## 0.6.28
 
 - Accept the CPU wheel's actual PyTorch version (`2.2.2+cpu`) so Kokoro and Whisper bootstrap can complete on Windows.
@@ -14,6 +20,14 @@ All notable changes to Atom Server. The version has one source, `src/atom_server
 - Provisions pinned Kokoro-82M and faster-whisper-small in a versioned, isolated Windows CPU runtime. Factory voice synthesis and speech transcription now run on the server, return authenticated media artifacts or timed SRT, and have no client-side model fallback.
 - Reports voice and transcription readiness only after every pinned package and model file has been installed and integrity-checked; rechecks model hashes if files change after installation.
 - Advertises remote music generation in `/skills` and `/capabilities`, with readiness tied to the node's FFmpeg installation.
+
+## 0.6.26
+
+- Skips video model provisioning by default.
+
+## 0.6.25
+
+- Hardens the premium HyperFrames workflow: project-wide effect selection that honors per-video caps, stricter plan validation in the assembler, and starter examples.
 
 ## 0.6.24
 
