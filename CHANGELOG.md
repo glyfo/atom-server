@@ -2,6 +2,10 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.28
+
+- Accept the CPU wheel's actual PyTorch version (`2.2.2+cpu`) so Kokoro and Whisper bootstrap can complete on Windows.
+
 ## 0.6.27
 
 - Adds the authenticated `music.generate` remote Skill. The Windows node creates deterministic, original procedural soundtrack WAVs with FFmpeg and returns a SHA-256 attestation plus loudness and peak measurements.

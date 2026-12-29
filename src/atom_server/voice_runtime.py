@@ -23,7 +23,7 @@ VOICE_WORKER = Path(__file__).with_name("voice-worker.py")
 VOICE_DOWNLOADER = Path(__file__).with_name("voice-download-models.py")
 VOICE_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 MINIMUM_FREE_BYTES = 4 * 1024**3
-EXPECTED_PACKAGES = {"torch": "2.2.2", "kokoro": "0.9.4", "faster-whisper": "1.2.1", "transformers": "4.50.3", "soundfile": "0.13.1", "huggingface-hub": "0.30.2"}
+EXPECTED_PACKAGES = {"torch": "2.2.2+cpu", "kokoro": "0.9.4", "faster-whisper": "1.2.1", "transformers": "4.50.3", "soundfile": "0.13.1", "huggingface-hub": "0.30.2"}
 
 
 class VoiceRuntimeError(RuntimeError):
@@ -252,7 +252,7 @@ class VoiceRuntimeManager:
         if not self.python.is_file():
             raise VoiceRuntimeError("The isolated voice Python environment was not created")
         pip = [str(self.python), "-m", "pip", "install", "--disable-pip-version-check", "--only-binary=:all:"]
-        _config.log_event("installing CPU-only PyTorch for voice", version="2.2.2")
+        _config.log_event("installing CPU-only PyTorch for voice", version="2.2.2+cpu")
         _run(pip + ["torch==2.2.2", "--index-url", VOICE_CPU_INDEX], timeout=3600, env=env)
         _config.log_event("installing pinned Kokoro and Whisper packages", runtime=VOICE_RUNTIME_VERSION)
         _run(pip + ["-r", str(VOICE_REQUIREMENTS)], timeout=3600, env=env)

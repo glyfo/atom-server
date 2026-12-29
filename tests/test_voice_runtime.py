@@ -11,6 +11,9 @@ from atom_server.voice_runtime import EXPECTED_PACKAGES, VOICE_MANIFEST, VOICE_R
 
 
 class VoiceRuntimeTests(unittest.TestCase):
+    def test_expected_torch_pin_includes_the_cpu_wheel_local_version(self):
+        self.assertEqual("2.2.2+cpu", EXPECTED_PACKAGES["torch"])
+
     def test_runtime_is_blocked_until_every_pinned_file_and_package_is_present_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             manager = VoiceRuntimeManager(Path(directory))
