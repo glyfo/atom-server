@@ -2,6 +2,11 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.31
+
+- The installer shows one pairing code, the final one. It used to show an earlier code that no longer worked.
+- The background server no longer writes the pairing code to `logs/atom.log`.
+
 ## 0.6.30
 
 - Pins `av==17.1.0` in the voice runtime. An unpinned `av` 19 broke `faster-whisper` 1.2.1, so `voice.synthesis` failed while voice reported ready. Existing installs repair themselves when updated.

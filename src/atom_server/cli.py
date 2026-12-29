@@ -38,14 +38,16 @@ def server_message(config: dict, workspace: Path, pairing_code: str | None = Non
 
 def serve(workspace: Path, pairing_code: str | None = None, marker: str | None = None) -> None:
     config = _config.load_config(workspace)
-    pairing_code = pairing_code or os.environ.pop("ATOM_PAIRING_CODE", None)
-    if not pairing_code:
-        pairing_code, _ = _config.create_pairing(workspace)
+    # A code handed over by `atom start` was already shown there. Printing it again would leave it in logs/atom.log.
+    handed_over = pairing_code or os.environ.pop("ATOM_PAIRING_CODE", None)
+    new_code = None
+    if not handed_over:
+        new_code, _ = _config.create_pairing(workspace)
     state = _config.load_state(workspace)
     state["server"] = {"pid": os.getpid(), "marker": marker or "atom-server-foreground", "started_at": int(time.time())}
     _config.save_state(workspace, state)
     server = _api.AtomHTTPServer((config["host"], int(config["port"])), workspace)
-    print(server_message(config, workspace, pairing_code))
+    print(server_message(config, workspace, new_code))
     awake = _power.keep_awake()
     if sys.platform == "win32":
         print("Keeping the node awake while the server runs" if awake else f"Could not keep the node awake: {_power.status()['reason']}")
