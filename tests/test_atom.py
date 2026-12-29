@@ -3,6 +3,8 @@ import ctypes
 import hashlib
 import http.client
 import io
+import contextlib
+import os
 import json
 import socket
 import subprocess
@@ -81,6 +83,12 @@ class AtomTestCase(unittest.TestCase):
         before = credentials.read_text()
         server_config.initialize_workspace(self.workspace)
         self.assertEqual(before, credentials.read_text())
+
+    def test_a_handed_over_pairing_code_is_not_written_to_the_server_log(self):
+        with mock.patch.dict(os.environ, {"ATOM_PAIRING_CODE": "4321"}), mock.patch.object(server_cli._api, "AtomHTTPServer"), mock.patch.object(server_cli._power, "keep_awake", return_value=True), mock.patch.object(server_cli._power, "release"):
+            with contextlib.redirect_stdout(io.StringIO()) as output:
+                server_cli.serve(self.workspace)
+        self.assertNotIn("4321", output.getvalue())
 
     def test_server_message_shows_the_ip_requested_by_connect(self):
         config = server_config.load_config(self.workspace)

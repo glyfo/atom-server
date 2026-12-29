@@ -340,7 +340,8 @@ if ($NoStart) {
     Write-Host "Atom server $($Version -replace '^v', '') is staged without starting. Run: atom start"
 } else {
     Write-Host "Starting Atom Server $displayVersion; preparing all configured runtimes and models..."
-    & $launcher start
+    # The code of `start` is replaced by the one `pair` makes at the end, so only that last one is shown.
+    & $launcher start | Where-Object { $_ -notmatch '^(Pairing code:|Create a code:)' }
     if ($LASTEXITCODE -ne 0) { throw "Atom Server did not start after installation." }
     $bootstrapReady = $false
     for ($attempt = 1; $attempt -le 2160; $attempt++) {
