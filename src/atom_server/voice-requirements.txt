@@ -1,6 +1,6 @@
 --only-binary=:all:
 numpy==1.26.4
-transformers==4.50.3
+transformers==5.25.0
 kokoro==0.9.4
 faster-whisper==1.2.1
 av==17.1.0
