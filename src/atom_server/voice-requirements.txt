@@ -3,5 +3,6 @@ numpy==1.26.4
 transformers==4.50.3
 kokoro==0.9.4
 faster-whisper==1.2.1
+av==17.1.0
 huggingface-hub==0.30.2
 soundfile==0.13.1

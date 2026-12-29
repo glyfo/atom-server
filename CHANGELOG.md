@@ -2,6 +2,10 @@
 
 All notable changes to Atom Server. The version has one source, `src/atom_server/__init__.py`, and a release is a tag `v<version>`.
 
+## 0.6.30
+
+- Pins `av==17.1.0` in the voice runtime. An unpinned `av` 19 broke `faster-whisper` 1.2.1, so `voice.synthesis` failed while voice reported ready. Existing installs repair themselves when updated.
+
 ## 0.6.29
 
 - Fixes premium effect plans for single `image` and `cta` scenes, which applied the same effect twice and could not be assembled.
