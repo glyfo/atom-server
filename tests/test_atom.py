@@ -85,6 +85,8 @@ class AtomTestCase(unittest.TestCase):
         self.assertEqual(before, credentials.read_text())
 
     def test_a_handed_over_pairing_code_is_not_written_to_the_server_log(self):
+        from unittest import mock
+
         with mock.patch.dict(os.environ, {"ATOM_PAIRING_CODE": "4321"}), mock.patch.object(server_cli._api, "AtomHTTPServer"), mock.patch.object(server_cli._power, "keep_awake", return_value=True), mock.patch.object(server_cli._power, "release"):
             with contextlib.redirect_stdout(io.StringIO()) as output:
                 server_cli.serve(self.workspace)
