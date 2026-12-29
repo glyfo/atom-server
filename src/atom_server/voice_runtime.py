@@ -23,7 +23,7 @@ VOICE_WORKER = Path(__file__).with_name("voice-worker.py")
 VOICE_DOWNLOADER = Path(__file__).with_name("voice-download-models.py")
 VOICE_CPU_INDEX = "https://download.pytorch.org/whl/cpu"
 MINIMUM_FREE_BYTES = 4 * 1024**3
-EXPECTED_PACKAGES = {"torch": "2.2.2+cpu", "kokoro": "0.9.4", "faster-whisper": "1.2.1", "transformers": "4.50.3", "soundfile": "0.13.1", "huggingface-hub": "0.30.2"}
+EXPECTED_PACKAGES = {"torch": "2.2.2+cpu", "kokoro": "0.9.4", "faster-whisper": "1.2.1", "av": "17.1.0", "transformers": "4.50.3", "soundfile": "0.13.1", "huggingface-hub": "0.30.2"}
 
 
 class VoiceRuntimeError(RuntimeError):
@@ -264,7 +264,7 @@ class VoiceRuntimeManager:
         if not required.issubset(files):
             missing = sorted(required - set(files))
             raise VoiceRuntimeError("Voice model download is incomplete: " + ", ".join(missing))
-        package_code = "import importlib.metadata as m,json; print(json.dumps({n:m.version(n) for n in ['torch','kokoro','faster-whisper','transformers','soundfile','huggingface-hub']}))"
+        package_code = "import importlib.metadata as m,json; print(json.dumps({n:m.version(n) for n in ['torch','kokoro','faster-whisper','av','transformers','soundfile','huggingface-hub']}))"
         package_result = _run([str(self.python), "-c", package_code], timeout=60, env=env)
         packages = json.loads(package_result.stdout)
         if packages != EXPECTED_PACKAGES:
